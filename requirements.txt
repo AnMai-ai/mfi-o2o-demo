@@ -1,0 +1,10 @@
+streamlit>=1.50
+pandas>=2.2
+numpy>=1.26
+pydantic>=2.7
+langgraph>=0.2
+pdfplumber>=0.11
+reportlab>=4.0
+plotly>=5.20
+requests>=2.31
+openpyxl>=3.1
