@@ -60,7 +60,7 @@ with st.sidebar:
     if secret_key:
         st.caption("🔐 Đã có key trong Secrets (được ẩn hoàn toàn).")
         own = st.text_input("Dùng key khác (tùy chọn)", value="", type="password")
-        key = own or secret_key
+        key = (own or secret_key).strip()
     else:
         key = st.text_input("API key", value="", type="password",
                             help="Hoặc lưu trong Secrets của Streamlit Cloud để không phải nhập lại.")
@@ -68,6 +68,19 @@ with st.sidebar:
     use_llm = st.toggle("Dùng LLM để suy luận", value=bool(key),
                         help="Tắt: agent dùng bộ suy luận luật dự phòng (chạy offline, không tốn phí).")
     st.caption("Chế độ hiện tại: " + ("🧠 LLM" if use_llm and key else "⚙️ Rule reasoner (offline)"))
+    if key and st.button("🔌 Kiểm tra kết nối LLM"):
+        import requests
+        try:
+            r = requests.post("https://openrouter.ai/api/v1/chat/completions", timeout=30,
+                              headers={"Authorization": f"Bearer {key}"},
+                              json={"model": model, "max_tokens": 5,
+                                    "messages": [{"role": "user", "content": "ping"}]})
+            if r.ok:
+                st.success(f"Kết nối OK (HTTP {r.status_code})")
+            else:
+                st.error(f"HTTP {r.status_code}: {r.text[:300]}")
+        except Exception as e:  # noqa: BLE001
+            st.error(f"Lỗi mạng: {str(e)[:300]}")
 
 
 def make_llm():
@@ -359,6 +372,9 @@ elif page == "🧪 Đánh giá":
         if stats:
             k[2].metric("Lượt gọi LLM / lỗi", f"{stats.calls} / {stats.failures}")
             k[3].metric("Tự sửa (self-correction)", stats.retries)
+            errs = [x["error"] for x in stats.log if not x.get("ok")]
+            if errs:
+                st.error("LLM lỗi, các ca đã chuyển sang luật dự phòng. Lỗi gần nhất: " + errs[-1])
             st.caption(f"Token: {stats.prompt_tokens:,} vào · {stats.completion_tokens:,} ra · "
                        f"thời gian chờ LLM {stats.seconds:.1f}s · model `{model}`")
         else:
