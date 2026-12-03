@@ -22,6 +22,10 @@ from core.supervisor import load_sample_inputs, run
 st.set_page_config(page_title="MFI-O2O Multi-Agent", page_icon="📊", layout="wide")
 DATA = Path(__file__).parent / "data"
 SAMPLE = DATA / "sample"
+if not (SAMPLE / "ground_truth.csv").exists():   # lần chạy đầu trên Streamlit Cloud: tự sinh dữ liệu mẫu (~1 giây)
+    from data_gen.generate import generate
+    with st.spinner("Đang sinh dữ liệu mẫu lần đầu…"):
+        generate(SAMPLE, 42)
 DATASETS = {"Dữ liệu mẫu (giả lập 100%, có đáp án)": SAMPLE,
             "Dữ liệu bán thực (ads thật đã ẩn danh + phần còn lại giả lập, có đáp án)": DATA / "semireal"}
 DATASETS = {k: v for k, v in DATASETS.items() if (v / "ground_truth.csv").exists()}
@@ -51,8 +55,15 @@ with st.sidebar:
                                  "4️⃣ Khuyến nghị", "🧪 Đánh giá"], label_visibility="collapsed")
     st.divider()
     st.markdown("**Cấu hình LLM (OpenRouter)**")
-    key = st.text_input("API key", value=secret("OPENROUTER_API_KEY"), type="password",
-                        help="Lưu trong Secrets của Streamlit Cloud để không phải nhập lại.")
+    # KHÔNG bao giờ đưa key trong Secrets vào ô nhập (người xem có thể bấm 👁 để đọc)
+    secret_key = secret("OPENROUTER_API_KEY")
+    if secret_key:
+        st.caption("🔐 Đã có key trong Secrets (được ẩn hoàn toàn).")
+        own = st.text_input("Dùng key khác (tùy chọn)", value="", type="password")
+        key = own or secret_key
+    else:
+        key = st.text_input("API key", value="", type="password",
+                            help="Hoặc lưu trong Secrets của Streamlit Cloud để không phải nhập lại.")
     model = st.text_input("Model", value=secret("OPENROUTER_MODEL", DEFAULT_MODEL))
     use_llm = st.toggle("Dùng LLM để suy luận", value=bool(key),
                         help="Tắt: agent dùng bộ suy luận luật dự phòng (chạy offline, không tốn phí).")
