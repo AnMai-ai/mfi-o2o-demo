@@ -51,7 +51,7 @@ def secret(name: str, default: str = "") -> str:
 with st.sidebar:
     st.markdown("### 📊 MFI-O2O")
     st.caption("Multi-Agent đối soát & phân tích chi phí marketing Online–Offline")
-    page = st.radio("Màn hình", ["🏠 Tổng quan", "1️⃣ Dữ liệu đầu vào", "2️⃣ Đối soát", "3️⃣ Hiệu quả O2O",
+    page = st.radio("Màn hình", ["🏠 Tổng quan", "📊 Bose (BigQuery)", "1️⃣ Dữ liệu đầu vào", "2️⃣ Đối soát", "3️⃣ Hiệu quả O2O",
                                  "4️⃣ Khuyến nghị", "🧪 Đánh giá"], label_visibility="collapsed")
     st.divider()
     st.markdown("**Cấu hình LLM (OpenRouter)**")
@@ -147,6 +147,11 @@ digraph G { rankdir=LR; node [shape=box, style="rounded,filled", fontname="Helve
         k[3].metric("Ca chênh lệch", len(rc))
         k[4].metric("Cần con người duyệt", int(rc["needs_review"].sum()))
         st.markdown(r["summary"])
+
+elif page == "📊 Bose (BigQuery)":
+    from core import bq
+    from core.bose_page import render
+    render(bq, fmt_vnd)
 
 elif page == "1️⃣ Dữ liệu đầu vào":
     st.header("1. Tải dữ liệu & Data Ingestion Agent")

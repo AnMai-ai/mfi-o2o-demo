@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import requests
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_MODEL = "google/gemini-2.5-flash"
+DEFAULT_MODEL = "google/gemini-omni-1.2-flash"
 
 
 @dataclass
