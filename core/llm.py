@@ -20,15 +20,17 @@ class LLMStats:
     retries: int = 0              # số lần tự sửa (self-correction) khi JSON sai schema
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    rate_limited: int = 0         # số lần bị giới hạn tốc độ (429) và đã chờ gọi lại
     seconds: float = 0.0
     log: list = field(default_factory=list)
 
 
 class LLMClient:
-    def __init__(self, api_key: str | None = None, model: str | None = None, timeout: int = 90):
+    def __init__(self, api_key: str | None = None, model: str | None = None, timeout: int = 90, max_retries: int = 4):
         self.api_key = api_key or os.getenv("OPENROUTER_API_KEY", "")
         self.model = model or os.getenv("OPENROUTER_MODEL", DEFAULT_MODEL)
         self.timeout = timeout
+        self.max_retries = max_retries
         self.stats = LLMStats()
 
     @property
@@ -45,14 +47,23 @@ class LLMClient:
             body["response_format"] = {"type": "json_object"}
         t0 = time.time()
         self.stats.calls += 1
+        data = None
         try:
-            r = requests.post(OPENROUTER_URL, timeout=self.timeout,
-                              headers={"Authorization": f"Bearer {self.api_key}",
-                                       "HTTP-Referer": "https://github.com/mfi-o2o-demo",
-                                       "X-Title": "MFI-O2O Thesis Demo"},
-                              json=body)
-            r.raise_for_status()
-            data = r.json()
+            for attempt in range(self.max_retries + 1):
+                r = requests.post(OPENROUTER_URL, timeout=self.timeout,
+                                  headers={"Authorization": f"Bearer {self.api_key}",
+                                           "HTTP-Referer": "https://github.com/mfi-o2o-demo",
+                                           "X-Title": "MFI-O2O Thesis Demo"},
+                                  json=body)
+                # 429 (giới hạn tốc độ) hoặc 5xx: chờ rồi gọi lại, tăng dần thời gian chờ
+                if (r.status_code == 429 or r.status_code >= 500) and attempt < self.max_retries:
+                    self.stats.rate_limited += 1
+                    wait = r.headers.get("Retry-After")
+                    time.sleep(min(float(wait), 20) if wait and wait.replace(".", "").isdigit() else 2.0 * (2 ** attempt))
+                    continue
+                r.raise_for_status()
+                data = r.json()
+                break
         except Exception as e:  # noqa: BLE001
             self.stats.failures += 1
             self.stats.log.append({"ok": False, "error": str(e)[:300]})

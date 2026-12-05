@@ -257,7 +257,7 @@ def llm_diagnose(cases: list[Discrepancy], llm: LLMClient, batch: int = 6) -> tu
     system = SYSTEM_DIAG.format(types=types)
     chunks = [cases[s:s + batch] for s in range(0, len(cases), batch)]
     result, source = {}, {}
-    with ThreadPoolExecutor(max_workers=6) as ex:
+    with ThreadPoolExecutor(max_workers=3) as ex:
         for r, s_ in ex.map(lambda ch: _diagnose_chunk(ch, llm, system), chunks):
             result.update(r); source.update(s_)
     return result, source

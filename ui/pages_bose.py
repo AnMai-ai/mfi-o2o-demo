@@ -295,7 +295,8 @@ def recommend():
         try:
             ans = llm.chat(sys_p, (hist + "\nuser: " + q) if hist else q, temperature=0.2)
         except Exception as e:  # noqa: BLE001
-            ans = f"⚠️ Gọi AI lỗi: {e}"
+            ans = ("⏳ Dịch vụ AI đang quá tải (giới hạn số lượt gọi). Bạn đợi khoảng 30 giây rồi hỏi lại nhé."
+                   if "429" in str(e) else f"⚠️ Gọi AI lỗi: {str(e)[:200]}")
         st.chat_message("assistant").markdown(ans)
         ss["chat_bose"] += [("user", q), ("assistant", ans)]
 

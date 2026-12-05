@@ -84,7 +84,7 @@ class Pick(BaseModel):
     reason: str
 
 
-def _parallel(items, fn, workers: int = 6, progress: Callable | None = None, label: str = ""):
+def _parallel(items, fn, workers: int = 3, progress: Callable | None = None, label: str = ""):
     out, done = {}, 0
     with ThreadPoolExecutor(max_workers=workers) as ex:
         futs = {ex.submit(fn, it): i for i, it in enumerate(items)}

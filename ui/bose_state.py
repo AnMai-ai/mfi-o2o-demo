@@ -46,7 +46,8 @@ def _run(mode_key: str, llm) -> dict:
     res = A.run_all(data, llm, progress=cb)
     res["eval"] = A.evaluate(data, res)
     res["mode"] = "AI (LLM)" if llm else "Luật (không dùng AI)"
-    res["finished_at"] = time.strftime("%H:%M %d/%m")
+    from datetime import datetime, timedelta, timezone
+    res["finished_at"] = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime("%H:%M %d/%m")
     if bar:
         bar.empty()
     with _LOCK:
