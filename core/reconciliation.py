@@ -214,44 +214,52 @@ Trả về DUY NHẤT JSON: {{"diagnoses": [{{"case_id": str, "error_type": str,
 "explanation": "1-2 câu tiếng Việt có dẫn số liệu", "suggested_action": "1 câu tiếng Việt"}}]}}"""
 
 
-def llm_diagnose(cases: list[Discrepancy], llm: LLMClient, batch: int = 12) -> tuple[dict, dict]:
-    """Trả về ({case_id: Diagnosis}, {case_id: nguồn}). Ca nào LLM không xử lý được -> heuristic."""
+def _diagnose_chunk(chunk: list[Discrepancy], llm: LLMClient, system: str) -> tuple[dict, dict]:
+    result, source = {}, {}
+    payload = [{"case_id": c.case_id, "flow": c.flow, "key": c.key, "detector": c.detector,
+                "amount_diff": c.amount_diff, "evidence": c.evidence} for c in chunk]
+    user = json.dumps(payload, ensure_ascii=False, default=str)
+    pending = {c.case_id for c in chunk}
+    err_note = ""
+    for attempt in range(2):
+        try:
+            data = llm.chat_json(system, user + err_note)
+            items = data.get("diagnoses", data) if isinstance(data, dict) else data
+            bad = []
+            for it in items:
+                try:
+                    dg = Diagnosis(**it)
+                    if dg.case_id in pending:
+                        result[dg.case_id] = dg
+                        source[dg.case_id] = "llm" if attempt == 0 else "llm_self_corrected"
+                        pending.discard(dg.case_id)
+                except ValidationError as ve:
+                    bad.append(f"{it.get('case_id')}: {str(ve).splitlines()[0]}")
+            if not pending:
+                break
+            err_note = ("\n\nLần trả lời trước bị lỗi/thiếu ở các ca: " + "; ".join(bad[:10]) +
+                        f". Còn thiếu: {sorted(pending)}. Chỉ trả lại các ca này, đúng schema.")
+            llm.stats.retries += 1
+        except Exception as ex:  # noqa: BLE001
+            err_note = f"\n\nLần trước lỗi: {str(ex)[:200]}. Trả về đúng JSON."
+            llm.stats.retries += 1
+    for c in chunk:
+        if c.case_id in pending:
+            result[c.case_id] = heuristic_diagnose(c)
+            source[c.case_id] = "fallback_rule"
+    return result, source
+
+
+def llm_diagnose(cases: list[Discrepancy], llm: LLMClient, batch: int = 6) -> tuple[dict, dict]:
+    """Trả về ({case_id: Diagnosis}, {case_id: nguồn}). Các lô chạy SONG SONG; ca LLM không xử lý được -> heuristic."""
+    from concurrent.futures import ThreadPoolExecutor
     types = "\n".join(f"- {k}: {v}" for k, v in ERROR_LABEL_VI.items())
     system = SYSTEM_DIAG.format(types=types)
+    chunks = [cases[s:s + batch] for s in range(0, len(cases), batch)]
     result, source = {}, {}
-    for s in range(0, len(cases), batch):
-        chunk = cases[s:s + batch]
-        payload = [{"case_id": c.case_id, "flow": c.flow, "key": c.key, "detector": c.detector,
-                    "amount_diff": c.amount_diff, "evidence": c.evidence} for c in chunk]
-        user = json.dumps(payload, ensure_ascii=False, default=str)
-        pending = {c.case_id for c in chunk}
-        err_note = ""
-        for attempt in range(2):
-            try:
-                data = llm.chat_json(system, user + err_note)
-                items = data.get("diagnoses", data) if isinstance(data, dict) else data
-                bad = []
-                for it in items:
-                    try:
-                        dg = Diagnosis(**it)
-                        if dg.case_id in pending:
-                            result[dg.case_id] = dg
-                            source[dg.case_id] = "llm" if attempt == 0 else "llm_self_corrected"
-                            pending.discard(dg.case_id)
-                    except ValidationError as ve:
-                        bad.append(f"{it.get('case_id')}: {str(ve).splitlines()[0]}")
-                if not pending:
-                    break
-                err_note = ("\n\nLần trả lời trước bị lỗi/thiếu ở các ca: " + "; ".join(bad[:10]) +
-                            f". Còn thiếu: {sorted(pending)}. Chỉ trả lại các ca này, đúng schema.")
-                llm.stats.retries += 1
-            except Exception as ex:  # noqa: BLE001
-                err_note = f"\n\nLần trước lỗi: {str(ex)[:200]}. Trả về đúng JSON."
-                llm.stats.retries += 1
-        for c in chunk:
-            if c.case_id in pending:
-                result[c.case_id] = heuristic_diagnose(c)
-                source[c.case_id] = "fallback_rule"
+    with ThreadPoolExecutor(max_workers=6) as ex:
+        for r, s_ in ex.map(lambda ch: _diagnose_chunk(ch, llm, system), chunks):
+            result.update(r); source.update(s_)
     return result, source
 
 
