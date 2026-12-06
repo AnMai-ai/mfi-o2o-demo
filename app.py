@@ -11,6 +11,7 @@ st.set_page_config(page_title="MFI-O2O · Bose", page_icon="📊", layout="wide"
 
 from ui import pages_bose as B  # noqa: E402
 from ui import pages_thesis as T  # noqa: E402
+from ui import period as P  # noqa: E402
 from ui.common import inject_css, llm_config  # noqa: E402
 
 inject_css()
@@ -37,6 +38,8 @@ T._PAGES.update({"ui_legacy": pages["Công cụ"][0]})
 
 nav = st.navigation(pages)
 with st.sidebar:
+    P.picker()
+    st.divider()
     st.markdown("### 📊 MFI-O2O")
     st.caption("Multi-Agent đối soát & đo hiệu quả marketing Online–Offline · Luận văn MIS, ĐH Bách Khoa TP.HCM")
     st.caption("AI: " + ("🧠 đang bật" if llm_config()["on"] else "⚙️ chế độ luật"))

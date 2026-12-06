@@ -89,7 +89,7 @@ def prepare(raw: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
         "engagements": 0.0, "follows": 0.0, "affiliate_cost": _num(x["cost_affiliate"])})
     ads = pd.concat([meta, goog, tt, gm], ignore_index=True)
     ads["date"] = pd.to_datetime(ads["date"]).dt.normalize()
-    out["ads"] = ads
+    out["ads"] = ads.sort_values(["date", "platform", "campaign_name"]).reset_index(drop=True)
 
     # ---------------------------------------------------------------- sàn TMĐT
     mk = raw["marketplace_sales_daily"].copy()
@@ -97,7 +97,7 @@ def prepare(raw: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     for c in ["orders", "gross_gmv", "cancelled_returned_value", "net_gmv", "platform_fee", "net_payout"]:
         mk[c] = _num(mk[c])
     mk["sale_event"] = mk["sale_event"].fillna("").astype(str).replace("nan", "")
-    out["marketplace"] = mk
+    out["marketplace"] = mk.sort_values(["date", "marketplace"]).reset_index(drop=True)   # BigQuery không giữ thứ tự
 
     # ---------------------------------------------------------------- cửa hàng
     pos = raw["pos_transactions"].copy()
@@ -107,7 +107,7 @@ def prepare(raw: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
     pos["phone_norm"] = pos["customer_phone_raw"].map(norm_phone)
     pos["voucher_norm"] = pos["voucher_code_raw"].map(norm_code)
     pos["ref_txn_id"] = pos["ref_txn_id"].fillna("").astype(str).replace("nan", "")
-    out["pos"] = pos
+    out["pos"] = pos.sort_values(["date", "txn_id"]).reset_index(drop=True)
 
     v = raw["vouchers"].copy()
     v["valid_from"] = pd.to_datetime(v["valid_from"]).dt.normalize()

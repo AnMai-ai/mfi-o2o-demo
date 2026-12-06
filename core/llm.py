@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 import requests
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-DEFAULT_MODEL = "google/gemini-omni-1.2-flash"
+DEFAULT_MODEL = "deepseek/deepseek-v4.1-flash-1017"
 
 
 @dataclass
@@ -26,7 +26,7 @@ class LLMStats:
 
 
 class LLMClient:
-    def __init__(self, api_key: str | None = None, model: str | None = None, timeout: int = 90, max_retries: int = 4):
+    def __init__(self, api_key: str | None = None, model: str | None = None, timeout: int = 90, max_retries: int = 2):
         self.api_key = api_key or os.getenv("OPENROUTER_API_KEY", "")
         self.model = model or os.getenv("OPENROUTER_MODEL", DEFAULT_MODEL)
         self.timeout = timeout
@@ -35,7 +35,10 @@ class LLMClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(self.api_key)
+        # "cầu dao": đã bị giới hạn tốc độ tới mức hết lượt thử lại → các bước sau dùng luật, không chờ thêm
+        return bool(self.api_key) and not self.tripped
+
+    tripped: bool = False
 
     def chat(self, system: str, user: str, temperature: float = 0.1, json_mode: bool = False) -> str:
         if not self.enabled:
@@ -59,7 +62,7 @@ class LLMClient:
                 if (r.status_code == 429 or r.status_code >= 500) and attempt < self.max_retries:
                     self.stats.rate_limited += 1
                     wait = r.headers.get("Retry-After")
-                    time.sleep(min(float(wait), 20) if wait and wait.replace(".", "").isdigit() else 2.0 * (2 ** attempt))
+                    time.sleep(min(float(wait), 8) if wait and wait.replace(".", "").isdigit() else 2.0 * (2 ** attempt))
                     continue
                 r.raise_for_status()
                 data = r.json()
@@ -67,6 +70,8 @@ class LLMClient:
         except Exception as e:  # noqa: BLE001
             self.stats.failures += 1
             self.stats.log.append({"ok": False, "error": str(e)[:300]})
+            if "429" in str(e):
+                self.tripped = True
             raise
         finally:
             self.stats.seconds += time.time() - t0

@@ -87,6 +87,8 @@ def mode_banner(res: dict):
     if res["mode"].startswith("AI"):
         c1.caption(f"🧠 Phân tích bằng AI ({res['llm_model']}) lúc {res['finished_at']} · "
                    f"{res['llm_calls']} lượt gọi · {res['seconds']} giây")
+        if res.get("llm_rate_limited"):
+            c1.caption("⚠️ Dịch vụ AI đang giới hạn số lượt gọi nên một phần ca dùng luật dự phòng. Thử **Chạy lại** sau ít phút.")
         return c2.button("🔄 Chạy lại", width="stretch", help="Cho các agent phân tích lại từ đầu")
     if cfg["on"]:
         c1.caption("⚙️ Đang hiển thị kết quả chẩn đoán bằng luật. Bấm để các agent dùng AI giải thích từng ca "

@@ -119,7 +119,7 @@ def architecture():
         {"Bảng": "Bảng đáp án (nguồn thật của từng đơn, phần doanh thu do quảng cáo)", "Nguồn": "Sinh cùng dữ liệu mô phỏng",
          "Giai đoạn": "Chỉ dùng để chấm điểm"},
     ]), hide_index=True, width="stretch")
-    st.caption("Công nghệ: Python · LangGraph · Pydantic · OpenRouter (Gemini) · Google BigQuery · Streamlit Community Cloud.")
+    st.caption("Công nghệ: Python · LangGraph · Pydantic · OpenRouter (DeepSeek V4.1 Flash) · Google BigQuery · Streamlit Community Cloud.")
 
 
 def settings():

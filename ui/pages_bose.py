@@ -11,6 +11,7 @@ import streamlit as st
 from core.bose_agents import CASE_LABEL, MK_LABEL, ROLE_TO_MK
 
 from . import bose_state as S
+from . import period as P
 from .common import (PLATFORM_COLOR, account_label, chart_layout, fmt, insight, make_llm, platform_label, source_pills, ss)
 
 TR = 1e6
@@ -24,7 +25,13 @@ def _get():
     if S.mode_banner(res):
         S.result(force_ai=True)
         st.rerun()
-    return res
+    out = dict(res)
+    out.update(P.view(res))          # lọc theo khoảng thời gian chọn ở thanh bên
+    return out
+
+
+def _div(a, b):
+    return a / b if b else 0.0
 
 
 def _full_months(df: pd.DataFrame, col: str = "date") -> pd.DataFrame:
@@ -42,7 +49,7 @@ def overview():
     res = _get()
     if not res:
         return
-    data = S.get_data()
+    data = res["data"]
     k = res["summary"]["kpi"]
     st.caption(f"Giai đoạn {k['start']:%d/%m/%Y} – {k['end']:%d/%m/%Y}")
 
@@ -52,9 +59,9 @@ def overview():
     c[0].metric("Tổng chi marketing", fmt(mkt), help="Quảng cáo online + phí affiliate TikTok + hoạt động offline",
                 border=True)
     c[1].metric("Doanh thu thật (sàn + cửa hàng)", fmt(rev), border=True)
-    c[2].metric("Doanh thu / chi marketing", f"{rev/mkt:.1f} lần", help="MER: mỗi đồng marketing đi kèm bao nhiêu đồng doanh thu",
+    c[2].metric("Doanh thu / chi marketing", f"{_div(rev, mkt):.1f} lần", help="MER: mỗi đồng marketing đi kèm bao nhiêu đồng doanh thu",
                 border=True)
-    c[3].metric(f"Nền tảng QC tự báo ({k['claimed_revenue']/k['marketplace_gmv']:.0%} GMV sàn)", fmt(k["claimed_revenue"]),
+    c[3].metric(f"Nền tảng QC tự báo ({_div(k['claimed_revenue'], k['marketplace_gmv']):.0%} GMV sàn)", fmt(k["claimed_revenue"]),
                 help="Tổng doanh thu Meta CPAS, Google CPAS và GMV Max tự nhận là do quảng cáo mang lại", border=True)
 
     st.subheader("Điểm cần chú ý")
@@ -68,15 +75,21 @@ def overview():
             if target:
                 st.page_link(_PAGES[target[0]], label=target[1])
 
-    st.subheader("Doanh thu và chi phí theo tháng")
-    mk = _full_months(data["marketplace"]).assign(m=lambda x: x.date.dt.to_period("M"))
-    pos = res["attr"].assign(m=lambda x: x.date.dt.to_period("M"))
-    pos = pos[pos.m.isin(mk.m.unique())]
-    ads = data["ads"].assign(m=lambda x: x.date.dt.to_period("M"))
-    ads = ads[ads.m.isin(mk.m.unique())]
-    mm = pd.DataFrame({"GMV 3 sàn": mk.groupby("m").gross_gmv.sum(), "Cửa hàng": pos.groupby("m").amount_vnd.sum(),
-                       "Chi quảng cáo": ads.groupby("m").spend.sum(), "Nền tảng tự báo": ads.groupby("m").revenue.sum()})
-    mm.index = mm.index.strftime("%m/%Y")
+    days = (res["end"] - res["start"]).days + 1
+    weekly = days <= 62
+    st.subheader("Doanh thu và chi phí theo " + ("tuần" if weekly else "tháng"))
+    if weekly:
+        key = lambda df: df.date.dt.to_period("W-SUN").dt.start_time  # noqa: E731
+        mk, pos, ads = data["marketplace"], res["attr"], data["ads"]
+    else:
+        key = lambda df: df.date.dt.to_period("M")  # noqa: E731
+        mk = _full_months(data["marketplace"])
+        months = set(key(mk))
+        pos = res["attr"][key(res["attr"]).isin(months)]
+        ads = data["ads"][key(data["ads"]).isin(months)]
+    mm = pd.DataFrame({"GMV 3 sàn": mk.groupby(key(mk)).gross_gmv.sum(), "Cửa hàng": pos.groupby(key(pos)).amount_vnd.sum(),
+                       "Nền tảng tự báo": ads.groupby(key(ads)).revenue.sum()}).fillna(0)
+    mm.index = [f"Tuần {i:%d/%m}" for i in mm.index] if weekly else mm.index.strftime("%m/%Y")
     fig = go.Figure()
     fig.add_bar(name="Doanh thu 3 sàn", x=mm.index, y=mm["GMV 3 sàn"] / TR, marker_color="#4F46E5")
     fig.add_bar(name="Doanh thu cửa hàng", x=mm.index, y=mm["Cửa hàng"] / TR, marker_color="#F59E0B")
@@ -90,12 +103,13 @@ def overview():
                             Nền=lambda x: x.platform.map(platform_label))
     sp = sp.groupby(["Kênh", "Nền"]).spend.sum().reset_index().sort_values("spend")
     off = data["offline_costs"].amount_vnd.sum()
-    sp = pd.concat([pd.DataFrame([{"Kênh": "Offline · POSM, LCD, roadshow", "Nền": "Offline", "spend": off}]), sp])
+    sp = pd.concat([pd.DataFrame([{"Kênh": "Offline · POSM, LCD, roadshow", "Nền": "Offline", "spend": off}]), sp]) if off else sp
     fig2 = px.bar(sp, x=sp.spend / TR, y="Kênh", color="Nền", orientation="h", color_discrete_map=PLATFORM_COLOR,
                   title="Chi phí theo kênh (triệu đồng)", labels={"x": "", "Kênh": ""})
     fig2.update_traces(hovertemplate="%{x:,.1f} tr")
     c2.plotly_chart(chart_layout(fig2, 380), width="stretch")
-    st.caption("Tháng 12/2026 mới có 3 ngày dữ liệu nên không đưa vào biểu đồ theo tháng.")
+    if not weekly:
+        st.caption("Tháng chưa đủ dữ liệu (vd. 12/2026 mới có 3 ngày) không đưa vào biểu đồ theo tháng.")
 
 
 # ===================================================================== ĐỐI SOÁT
@@ -150,20 +164,39 @@ def reconcile():
                 ss["review"][cid] = "🔁 Trả lại kế toán"
                 st.rerun()
 
-    with st.expander("📈 Biểu đồ theo ngày: doanh thu nền tảng nhận so với doanh thu thật của sàn"):
-        data = S.get_data()
+    with st.expander("📈 Ngày nào nền tảng quảng cáo nhận vượt doanh thu thật?", expanded=True):
+        data = res["data"]
         ads, mk = data["ads"], data["marketplace"]
         e = ads[ads.account_role.isin(ROLE_TO_MK)].assign(marketplace=lambda x: x.account_role.map(ROLE_TO_MK))
         name = st.segmented_control("Sàn", list(MK_LABEL.values()), default="Shopee", key="mk_sel") or "Shopee"
         code = {v_: k_ for k_, v_ in MK_LABEL.items()}[name]
-        d = mk[mk.marketplace == code]
-        cl = e[e.marketplace == code].pivot_table(index="date", columns="platform", values="revenue", aggfunc="sum").reindex(d.date)
+        d = mk[mk.marketplace == code].sort_values("date").set_index("date")
+        cl = (e[e.marketplace == code].pivot_table(index="date", columns="platform", values="revenue", aggfunc="sum")
+              .reindex(d.index).fillna(0))
+        claimed = cl.sum(axis=1)
+        share = (claimed / d.gross_gmv.where(d.gross_gmv > 0)).fillna(0) * 100
+        over = share > 100
+        detail = [" + ".join(f"{platform_label(p)} {cl.loc[i, p]/TR:,.1f} tr" for p in cl.columns if cl.loc[i, p] > 0) or "không nhận"
+                  for i in d.index]
         fig = go.Figure()
-        for p in cl.columns:
-            fig.add_bar(name=f"{platform_label(p)} nhận", x=cl.index, y=cl[p] / TR, marker_color=PLATFORM_COLOR[platform_label(p)])
-        fig.add_scatter(name="Doanh thu thật của shop", x=d.date, y=d.gross_gmv / TR, line=dict(color="#111827", width=1.6))
-        fig.update_layout(barmode="stack", yaxis_title="Triệu đồng")
-        st.plotly_chart(chart_layout(fig, 360), width="stretch")
+        fig.add_bar(x=d.index, y=share, marker_color=["#DC2626" if o else "#93C5FD" for o in over],
+                    customdata=list(zip(d.gross_gmv / TR, claimed / TR, detail)), name="% doanh thu thật bị nền tảng nhận",
+                    hovertemplate="%{x|%d/%m/%Y}<br>Nền tảng nhận <b>%{y:.0f}%</b> doanh thu thật<br>"
+                                  "Doanh thu thật: %{customdata[0]:,.1f} tr<br>Nền tảng nhận: %{customdata[1]:,.1f} tr"
+                                  "<br>(%{customdata[2]})<extra></extra>")
+        fig.add_hline(y=100, line_dash="dash", line_color="#DC2626", line_width=2, layer="above",
+                      annotation_text="<b>100% = toàn bộ doanh thu thật của shop</b>", annotation_position="top right",
+                      annotation_font_color="#DC2626", annotation_bgcolor="rgba(255,255,255,0.85)")
+        fig.update_layout(yaxis_title="% doanh thu thật", yaxis_ticksuffix="%", showlegend=False, bargap=0.15,
+                          title=f"{name}: mỗi cột là một ngày — cột đỏ là ngày nền tảng nhận nhiều hơn cả doanh thu thật")
+        st.plotly_chart(chart_layout(fig, 380, legend_bottom=False), width="stretch")
+        if over.any():
+            st.markdown(f"🔴 **{int(over.sum())} ngày** vượt 100%: không thể có chuyện quảng cáo mang về nhiều hơn tổng doanh thu, "
+                        "nên chắc chắn có đơn bị **hai nền tảng cùng tính** (Meta và Google cùng nhận một đơn). "
+                        f"Cao nhất: **{share.max():.0f}%** vào ngày {share.idxmax():%d/%m}.")
+        else:
+            st.markdown(f"✅ {name} không có ngày nào nền tảng nhận vượt doanh thu thật. "
+                        f"Trung bình nền tảng nhận {share[share > 0].mean():.0f}% doanh thu những ngày có quảng cáo.")
 
 
 # ===================================================================== HIỆU QUẢ O2O
@@ -174,13 +207,13 @@ def o2o():
     res = _get()
     if not res:
         return
-    data = S.get_data()
+    data = res["data"]
     a, k = res["attr"], res["summary"]["kpi"]
     c = st.columns(4)
     c[0].metric("Doanh thu cửa hàng", fmt(k["store_revenue"]), border=True)
     c[1].metric("Có nguồn từ quảng cáo", fmt(k["store_attributed"]),
                 f"+{fmt(k['recovered_by_agent'])} nhờ agent", border=True)
-    c[2].metric("Tỷ lệ xác định được nguồn", f"{k['store_attributed']/k['store_revenue']:.1%}", border=True)
+    c[2].metric("Tỷ lệ xác định được nguồn", f"{_div(k['store_attributed'], k['store_revenue']):.1%}", border=True)
     c[3].metric("Đơn chờ người duyệt", int(a.needs_review.sum()), border=True)
 
     c1, c2 = st.columns([2, 3])
@@ -266,7 +299,9 @@ def recommend():
         else:
             for lvl, t, d in summ["insights"]:
                 insight(lvl, t, d)
-            st.caption("Bấm **🧠 Phân tích bằng AI** ở trên để Supervisor Agent viết bản tóm tắt và đề xuất.")
+            st.caption("Bản tóm tắt AI được viết cho **toàn giai đoạn** — chọn *Toàn giai đoạn* ở thanh bên để xem."
+                       if not res["full"] and res.get("summary_full_text") else
+                       "Bấm **🧠 Phân tích bằng AI** ở trên để Supervisor Agent viết bản tóm tắt và đề xuất.")
 
     st.subheader("💬 Hỏi đáp trên dữ liệu")
     llm = make_llm()
@@ -279,7 +314,7 @@ def recommend():
     q = st.chat_input("Ví dụ: Chiến dịch nào kéo khách ra cửa hàng hiệu quả nhất? Có nên tiếp tục roadshow không?")
     if q:
         st.chat_message("user").markdown(q)
-        data = S.get_data()
+        data = res["data"]
         a = res["attr"]
         ctx = {"kpi": {k: (round(float(v)) if not hasattr(v, "strftime") else str(v.date())) for k, v in summ["kpi"].items()},
                "theo_nen_tang": summ["by_platform"].round(0).to_dict("records"),
@@ -288,7 +323,8 @@ def recommend():
                "chi_phi_chien_dich": data["ads"].groupby("campaign_name").spend.sum().sort_values(ascending=False).head(20).round(0).to_dict(),
                "doi_soat": res["recon"][["case_id", "label", "entity", "amount", "confidence"]].head(40).to_dict("records"),
                "hoat_dong_offline": res["offline"].drop(columns=["actual", "baseline"]).round(2).to_dict("records")}
-        sys_p = ("Bạn là trợ lý phân tích tài chính - marketing cho Bose Việt Nam. Chỉ trả lời dựa trên dữ liệu JSON; "
+        sys_p = (f"Khoảng thời gian đang xem: {P.label()}. "
+                 "Bạn là trợ lý phân tích tài chính - marketing cho Bose Việt Nam. Chỉ trả lời dựa trên dữ liệu JSON; "
                  "nếu dữ liệu không có thì nói rõ. Tiếng Việt, ngắn gọn, dẫn số liệu (tỷ/triệu đồng).\n\nDỮ LIỆU:\n"
                  + json.dumps(ctx, ensure_ascii=False, default=str))
         hist = "\n".join(f"{x}: {y}" for x, y in ss["chat_bose"][-6:])

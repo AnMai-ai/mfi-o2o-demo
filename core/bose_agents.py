@@ -106,7 +106,8 @@ Chọn error_type:
 - view_through_inflation: nền tảng nhận gần hết GMV dù chi tiêu nhỏ → nhiều khả năng tính cả đơn chỉ xem quảng cáo.
 - unexplained: không đủ căn cứ.
 Viết explanation (tiếng Việt, 1-2 câu, có số tiền) và action (việc cụ thể kế toán/marketer cần làm).
-confidence 0-1 phản ánh mức chắc chắn. Trả về JSON: {"case_id","error_type","explanation","action","confidence"}."""
+confidence 0-1 phản ánh mức chắc chắn. Đầu vào là danh sách ca. Trả về JSON:
+{"diagnoses": [{"case_id","error_type","explanation","action","confidence"}, ...]} — đủ mọi ca."""
 
 
 def _rule_recon(c: dict) -> dict:
@@ -129,21 +130,35 @@ def _rule_recon(c: dict) -> dict:
     return dict(error_type=et, explanation=exp, action=act, confidence=conf, source="rule")
 
 
-def _llm_recon(c: dict, llm: LLMClient) -> dict:
-    user = json.dumps({k: (round(v) if isinstance(v, float) else v) for k, v in c.items()
-                       if k in ("case_id", "date", "marketplace", "sale_event", "gmv", "meta", "google", "tiktok", "claimed", "orders")},
-                      ensure_ascii=False)
-    err = ""
+def _llm_recon_batch(cases: list[dict], llm: LLMClient) -> dict:
+    """Chẩn đoán CẢ LÔ trong 1 lượt gọi; kiểm tra từng ca bằng Pydantic, ca thiếu/sai → hỏi lại 1 lần, còn lại → luật."""
+    keep = ("case_id", "date", "marketplace", "sale_event", "gmv", "meta", "google", "tiktok", "claimed", "orders")
+    payload = [{k: (round(v) if isinstance(v, float) else v) for k, v in c.items() if k in keep} for c in cases]
+    out, pending, note = {}, {c["case_id"] for c in cases}, ""
     for attempt in range(2):
-        try:
-            d = Diagnosis(**llm.chat_json(SYSTEM_RECON, user + err))
-            return d.model_dump(exclude={"case_id"}) | {"source": "llm" if attempt == 0 else "llm_self_corrected"}
-        except ValidationError as e:
-            llm.stats.retries += 1
-            err = f"\n\nLần trước JSON sai schema: {str(e)[:300]}. Hãy sửa và trả lại JSON đúng."
-        except Exception:  # noqa: BLE001 - lỗi mạng/HTTP → dùng luật
+        if not pending or not llm.enabled:
             break
-    return _rule_recon(c) | {"source": "rule_fallback"}
+        try:
+            data = llm.chat_json(SYSTEM_RECON, json.dumps([x for x in payload if x["case_id"] in pending], ensure_ascii=False) + note)
+            items = data.get("diagnoses", data) if isinstance(data, dict) else data
+            bad = []
+            for it in items if isinstance(items, list) else []:
+                try:
+                    d = Diagnosis(**it)
+                    if d.case_id in pending:
+                        out[d.case_id] = d.model_dump(exclude={"case_id"}) | {"source": "llm" if attempt == 0 else "llm_self_corrected"}
+                        pending.discard(d.case_id)
+                except ValidationError as e:
+                    bad.append(f"{it.get('case_id')}: {str(e).splitlines()[0]}")
+            if pending:
+                llm.stats.retries += 1
+                note = f"\n\nLần trước thiếu hoặc sai schema ở các ca {sorted(pending)} ({'; '.join(bad[:5])}). Chỉ trả lại các ca này."
+        except Exception:  # noqa: BLE001 - lỗi mạng / bị giới hạn → dùng luật
+            break
+    for c in cases:
+        if c["case_id"] not in out:
+            out[c["case_id"]] = _rule_recon(c) | {"source": "rule_fallback"}
+    return out
 
 
 def reconcile(data: dict, llm: LLMClient | None = None, progress: Callable | None = None) -> pd.DataFrame:
@@ -162,7 +177,10 @@ def reconcile(data: dict, llm: LLMClient | None = None, progress: Callable | Non
                           sale_event=r.sale_event, gmv=float(r.gross_gmv), meta=float(r.meta), google=float(r.google),
                           tiktok=float(r.tiktok), claimed=float(r.claimed), orders=float(r.orders)))
     if llm and llm.enabled and cases:
-        diags = _parallel(cases, lambda c: _llm_recon(c, llm), progress=progress, label="Agent đối soát chẩn đoán ca")
+        if progress:
+            progress(0.3, f"Agent đối soát nhờ AI chẩn đoán {len(cases)} ca…")
+        dm = _llm_recon_batch(cases, llm)
+        diags = [dm[c["case_id"]] for c in cases]
     else:
         diags = [_rule_recon(c) for c in cases]
     for c, d in zip(cases, diags):
@@ -414,7 +432,8 @@ def run_all(data: dict, llm: LLMClient | None = None, progress: Callable | None 
     stats = llm.stats if llm else None
     return dict(recon=recon, attr=attr, offline=off, summary=summ, trace=trace, seconds=round(time.time() - t0, 1),
                 llm_calls=stats.calls if stats else 0, llm_failures=stats.failures if stats else 0,
-                llm_retries=stats.retries if stats else 0, llm_model=llm.model if llm and llm.enabled else None)
+                llm_retries=stats.retries if stats else 0, llm_model=llm.model if llm else None,
+                llm_rate_limited=bool(llm and getattr(llm, "tripped", False)))
 
 
 def _prf(tp, fp, fn):
