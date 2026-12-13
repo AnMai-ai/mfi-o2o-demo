@@ -303,7 +303,7 @@ def attribute(data: dict, llm: LLMClient | None = None, progress: Callable | Non
                     return (f"{kind}_fuzzy", pick.campaign_name, pick.platform, p.confidence, "LLM: " + p.reason)
             except Exception:  # noqa: BLE001
                 pass
-        return ("unattributed", "", "", 0.5, f"{len(cands)} ứng viên — chờ người duyệt")
+        return ("unattributed", "", "", 0.5, f"{len(cands)} mã khớp gần đúng thuộc nhiều chiến dịch — chờ người duyệt")
     if ambiguous:
         for (kind, r, _), out in zip(ambiguous, _parallel(ambiguous, decide, progress=progress, label="Tác tử gán nguồn xử lý trường hợp mơ hồ")):
             res[r.txn_id] = out
@@ -356,6 +356,7 @@ SYSTEM_SUM = """Bạn là Supervisor Agent, viết tóm tắt cho giám đốc m
 Dựa trên số liệu JSON, viết bằng tiếng Việt, ngắn gọn, có số tiền (tỷ/triệu), 3 phần với tiêu đề in đậm:
 **Tình hình**, **Rủi ro tài chính cần xử lý**, **Đề xuất cho tháng tới** (3-4 gạch đầu dòng, hành động cụ thể).
 Phần đề xuất ngân sách phải bám đúng danh sách "de_xuat_ngan_sach" (tăng/giảm, mức %, lý do) — không tự đặt thêm mức khác.
+Dùng thuật ngữ tiếng Việt: viết "mức khớp chính xác" thay cho baseline, "tiền thực nhận" thay cho payout, "chờ người duyệt" thay cho HITL.
 Không bịa số ngoài dữ liệu."""
 
 
