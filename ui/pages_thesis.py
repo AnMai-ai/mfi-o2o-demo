@@ -80,6 +80,20 @@ def evaluation():
         if f is not None:
             st.markdown("**Thử khả năng phát hiện: cố ý làm sai kết quả theo 10 kiểu, mỗi lần một kiểu**")
             st.dataframe(f, hide_index=True, width="stretch")
+    st.subheader("5. ROAS và CAC theo nền tảng: trước và sau đối soát")
+    b = res.get("summary", {}).get("budget")
+    from core.bose_agents import platform_compare
+    pc = platform_compare(b)
+    if len(pc):
+        st.caption("ROAS tự báo = doanh thu nền tảng tự báo / chi phí. ROAS gộp O2O = (doanh thu trực tuyến sau khi loại "
+                   "phần nhận vượt doanh thu sàn + doanh thu cửa hàng đã gán) / chi phí. CAC = chi phí / số đơn.")
+        st.dataframe(pc, hide_index=True, width="stretch", column_config={
+            **{c: st.column_config.NumberColumn(format="%,.0f") for c in
+               ["Chi phí", "Doanh thu tự báo", "Doanh thu trực tuyến sau đối soát", "Doanh thu cửa hàng đã gán",
+                "CAC tự báo", "CAC sau đối soát"]},
+            **{c: st.column_config.NumberColumn(format="%.2f") for c in
+               ["ROAS tự báo", "ROAS trực tuyến sau đối soát", "ROAS gộp O2O"]},
+            **{c: st.column_config.NumberColumn(format="%+.1f") for c in ["Thay đổi ROAS (%)", "Thay đổi CAC (%)"]}})
     st.page_link(_PAGES["ui_legacy"], label="Xem thêm: benchmark trên bộ dữ liệu mẫu 12 tháng (đối soát hóa đơn, sao kê) →")
 
 

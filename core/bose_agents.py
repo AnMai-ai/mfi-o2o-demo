@@ -386,8 +386,8 @@ def budget_plan(data: dict, attr: pd.DataFrame) -> pd.DataFrame:
     ads["online_rev"] = ads.revenue * ads.factor
     ads["online_orders"] = ads.purchases * ads.factor
     g = ads.groupby(["platform", "campaign_name"]).agg(
-        spend=("spend", "sum"), claimed=("revenue", "sum"), online_rev=("online_rev", "sum"),
-        online_orders=("online_orders", "sum")).reset_index()
+        spend=("spend", "sum"), claimed=("revenue", "sum"), claimed_orders=("purchases", "sum"),
+        online_rev=("online_rev", "sum"), online_orders=("online_orders", "sum")).reset_index()
     got = attr[attr.method.ne("unattributed")]
     st = got.groupby("campaign_name").agg(store_rev=("amount_vnd", "sum"), store_orders=("txn_id", "nunique"))
     g = g.join(st, on="campaign_name").fillna({"store_rev": 0, "store_orders": 0})
@@ -570,3 +570,30 @@ def evaluate(data: dict, result: dict) -> dict:
     ])
     untracked = a[a.true_source.isin(["ad_untracked", "offline_event"])].amount_vnd.sum()
     return dict(o2o=o2o, by_kind=by_kind, recon=recon_eval, untracked=untracked, traceable=int(traceable.sum()))
+
+
+def platform_compare(plan: pd.DataFrame) -> pd.DataFrame:
+    """ROAS và CAC từng nền tảng: số nền tảng tự báo so với số sau đối soát (trả lời RQ4)."""
+    if plan is None or not len(plan):
+        return pd.DataFrame()
+    g = plan.groupby("platform").agg(spend=("spend", "sum"), claimed=("claimed", "sum"),
+                                     claimed_orders=("claimed_orders", "sum"), online_rev=("online_rev", "sum"),
+                                     online_orders=("online_orders", "sum"), store_rev=("store_rev", "sum"),
+                                     store_orders=("store_orders", "sum"))
+    tot = g.sum().rename("Tổng")
+    g = pd.concat([g, tot.to_frame().T])
+    out = pd.DataFrame(index=g.index)
+    out["Chi phí"] = g.spend
+    out["Doanh thu tự báo"] = g.claimed
+    out["Doanh thu trực tuyến sau đối soát"] = g.online_rev
+    out["Doanh thu cửa hàng đã gán"] = g.store_rev
+    out["ROAS tự báo"] = g.claimed / g.spend
+    out["ROAS trực tuyến sau đối soát"] = g.online_rev / g.spend
+    out["ROAS gộp O2O"] = (g.online_rev + g.store_rev) / g.spend
+    out["Thay đổi ROAS (%)"] = (out["ROAS gộp O2O"] / out["ROAS tự báo"] - 1) * 100
+    co = g.claimed_orders.where(g.claimed_orders > 0)
+    vo = (g.online_orders + g.store_orders).where(lambda x: x > 0)
+    out["CAC tự báo"] = g.spend / co
+    out["CAC sau đối soát"] = g.spend / vo
+    out["Thay đổi CAC (%)"] = (out["CAC sau đối soát"] / out["CAC tự báo"] - 1) * 100
+    return out.reset_index(names="Nền tảng")
