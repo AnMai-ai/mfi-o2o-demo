@@ -41,11 +41,14 @@ class LLMClient:
     tripped: bool = False
 
     def chat(self, system: str, user: str, temperature: float = 0.1, json_mode: bool = False) -> str:
+        return self.chat_messages([{"role": "system", "content": system}, {"role": "user", "content": user}],
+                                  temperature=temperature, json_mode=json_mode)
+
+    def chat_messages(self, messages: list[dict], temperature: float = 0.1, json_mode: bool = False) -> str:
+        """Gọi với cả lịch sử hội thoại — dùng cho vòng lặp agent (mỗi bước thêm kết quả công cụ vào lịch sử)."""
         if not self.enabled:
             raise RuntimeError("Chưa có OPENROUTER_API_KEY")
-        body = {"model": self.model, "temperature": temperature,
-                "messages": [{"role": "system", "content": system},
-                             {"role": "user", "content": user}]}
+        body = {"model": self.model, "temperature": temperature, "messages": messages}
         if json_mode:
             body["response_format"] = {"type": "json_object"}
         t0 = time.time()

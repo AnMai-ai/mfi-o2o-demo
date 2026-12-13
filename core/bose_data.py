@@ -57,8 +57,19 @@ def load_raw(source: str = "auto", local_dir: str | None = None, query=None) -> 
     return prepare(raw)
 
 
+def control_totals(raw: dict[str, pd.DataFrame]) -> pd.DataFrame:
+    """Số kiểm soát lấy THẲNG từ bảng gốc (trước khi chuẩn hóa): số dòng và tổng chi phí từng nguồn.
+    Verifier dùng để đối chiếu với dữ liệu sau khi nạp — phát hiện mất dòng hoặc nhân đôi dòng."""
+    spend_col = {"meta_ads_daily": "amount_spent_vnd", "google_ads_daily": "cost",
+                 "tiktok_ads_daily": "spend", "tiktok_gmvmax_daily": "cost"}
+    rows = [{"source": t, "rows": len(raw[t]), "spend": float(_num(raw[t][c]).sum())} for t, c in spend_col.items()]
+    rows += [{"source": t, "rows": len(raw[t]), "spend": 0.0}
+             for t in ("marketplace_sales_daily", "pos_transactions", "vouchers", "leads")]
+    return pd.DataFrame(rows)
+
+
 def prepare(raw: dict[str, pd.DataFrame]) -> dict[str, pd.DataFrame]:
-    out = {}
+    out = {"control": control_totals(raw)}
     # ---------------------------------------------------------------- quảng cáo hợp nhất (giống staging.ads_daily_unified)
     m, g, t, x = (raw[k].copy() for k in ["meta_ads_daily", "google_ads_daily", "tiktok_ads_daily", "tiktok_gmvmax_daily"])
     meta = pd.DataFrame({

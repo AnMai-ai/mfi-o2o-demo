@@ -355,7 +355,69 @@ def offline_activity_roi(data: dict) -> pd.DataFrame:
 SYSTEM_SUM = """Bạn là Supervisor Agent, viết tóm tắt cho giám đốc marketing và kế toán trưởng của thương hiệu Bose tại Việt Nam.
 Dựa trên số liệu JSON, viết bằng tiếng Việt, ngắn gọn, có số tiền (tỷ/triệu), 3 phần với tiêu đề in đậm:
 **Tình hình**, **Rủi ro tài chính cần xử lý**, **Đề xuất cho tháng tới** (3-4 gạch đầu dòng, hành động cụ thể).
+Phần đề xuất ngân sách phải bám đúng danh sách "de_xuat_ngan_sach" (tăng/giảm, mức %, lý do) — không tự đặt thêm mức khác.
 Không bịa số ngoài dữ liệu."""
+
+
+# ---------------------------------------------------------------- quy tắc đề xuất ngân sách (UC-10)
+BUDGET_UP = 1.15        # ROAS gộp ≥ 1,15 × ROAS bình quân → tăng
+BUDGET_DOWN = 0.75      # ROAS gộp ≤ 0,75 × ROAS bình quân → giảm
+BUDGET_UP_PCT, BUDGET_DOWN_PCT = 15, -20
+BUDGET_MIN_SHARE = 0.01  # chiến dịch chiếm < 1% chi phí: chưa đủ dữ liệu để đề xuất
+
+
+def budget_plan(data: dict, attr: pd.DataFrame) -> pd.DataFrame:
+    """Hiệu quả từng chiến dịch sau đối soát + đề xuất ngân sách theo quy tắc cố định.
+
+    - Doanh thu trực tuyến sau đối soát: ngày nào tổng doanh thu các nền tảng tự báo vượt doanh thu sàn thì
+      phần của mỗi nền tảng được thu nhỏ theo tỷ lệ doanh thu sàn / tổng tự báo (loại phần đếm trùng).
+    - Doanh thu cửa hàng: các đơn đã gán cho chiến dịch (tác tử gán nguồn).
+    - ROAS gộp = (doanh thu trực tuyến sau đối soát + doanh thu cửa hàng) / chi phí.
+    - CAC = chi phí / (số đơn trực tuyến sau đối soát + số đơn cửa hàng).
+    """
+    ads, mk = data["ads"].copy(), data["marketplace"]
+    ads["marketplace"] = ads.account_role.map(ROLE_TO_MK)
+    claim = ads.dropna(subset=["marketplace"]).groupby(["date", "marketplace"]).revenue.sum().rename("claimed_day")
+    gmv = mk.set_index(["date", "marketplace"]).gross_gmv
+    factor = (gmv.reindex(claim.index) / claim).clip(upper=1).fillna(1).rename("factor")
+    ads = ads.merge(factor.reset_index(), on=["date", "marketplace"], how="left")
+    ads["factor"] = ads.factor.where(ads.marketplace.notna(), 1).fillna(1)
+    ads["online_rev"] = ads.revenue * ads.factor
+    ads["online_orders"] = ads.purchases * ads.factor
+    g = ads.groupby(["platform", "campaign_name"]).agg(
+        spend=("spend", "sum"), claimed=("revenue", "sum"), online_rev=("online_rev", "sum"),
+        online_orders=("online_orders", "sum")).reset_index()
+    got = attr[attr.method.ne("unattributed")]
+    st = got.groupby("campaign_name").agg(store_rev=("amount_vnd", "sum"), store_orders=("txn_id", "nunique"))
+    g = g.join(st, on="campaign_name").fillna({"store_rev": 0, "store_orders": 0})
+    pend = attr[attr.needs_review].groupby("campaign_name").size()
+    g["pending"] = g.campaign_name.map(pend).fillna(0).astype(int)
+    g = g[g.spend > 0].copy()
+    g["revenue"] = g.online_rev + g.store_rev
+    g["roas"] = g.revenue / g.spend
+    g["roas_claimed"] = g.claimed / g.spend
+    orders = g.online_orders + g.store_orders
+    g["cac"] = np.where(orders > 0, g.spend / orders.where(orders > 0, 1), np.nan)
+    avg = g.revenue.sum() / g.spend.sum() if g.spend.sum() else 0.0
+    share = g.spend / g.spend.sum()
+    acts, pcts, why = [], [], []
+    for r, sh in zip(g.itertuples(), share):
+        if r.revenue == 0:
+            a, p, w = "Không đánh giá bằng ROAS", 0, "Không ghi nhận doanh thu trực tuyến hay đơn cửa hàng (chiến dịch nhận diện)"
+        elif sh < BUDGET_MIN_SHARE:
+            a, p, w = "Giữ nguyên", 0, f"Chi phí chỉ chiếm {sh:.1%} tổng, chưa đủ dữ liệu"
+        elif r.roas >= avg * BUDGET_UP:
+            a, p, w = "Tăng", BUDGET_UP_PCT, f"ROAS gộp {r.roas:.1f} ≥ {BUDGET_UP:.2f} × bình quân {avg:.1f}"
+        elif r.roas <= avg * BUDGET_DOWN:
+            a, p, w = "Giảm", BUDGET_DOWN_PCT, f"ROAS gộp {r.roas:.1f} ≤ {BUDGET_DOWN:.2f} × bình quân {avg:.1f}"
+        else:
+            a, p, w = "Giữ nguyên", 0, f"ROAS gộp {r.roas:.1f} gần mức bình quân {avg:.1f}"
+        if r.pending:
+            w += f"; còn {r.pending} đơn cửa hàng chờ duyệt"
+        acts.append(a); pcts.append(p); why.append(w)
+    g["action"], g["change_pct"], g["reason"] = acts, pcts, why
+    g.attrs["avg_roas"] = avg
+    return g.sort_values("spend", ascending=False).reset_index(drop=True)
 
 
 def summarize(data: dict, recon: pd.DataFrame, attr: pd.DataFrame, off: pd.DataFrame) -> dict:
@@ -376,6 +438,8 @@ def summarize(data: dict, recon: pd.DataFrame, attr: pd.DataFrame, off: pd.DataF
         returns=recon.loc[recon.error_type == "return", "amount"].sum() if len(recon) else 0,
         hitl=int(recon.needs_review.sum() + attr.needs_review.sum()) if len(recon) else int(attr.needs_review.sum()),
         start=ads.date.min(), end=ads.date.max())
+    plan = budget_plan(data, attr)
+    kpi["avg_roas"] = plan.attrs.get("avg_roas", 0.0)
     insights = []
     sh = recon[(recon.flow == "Doanh thu sàn")]
     if len(sh):
@@ -390,7 +454,13 @@ def summarize(data: dict, recon: pd.DataFrame, attr: pd.DataFrame, off: pd.DataF
         insights.append(("error", f"{len(loss)} hoạt động offline đang lỗ",
                          "; ".join(f"Roadshow {r.stores} ({r.period}): chi {r.cost/1e6:,.0f} tr, doanh thu tăng thêm ~{r.uplift/1e6:,.0f} tr"
                                    for r in loss.itertuples())))
-    return dict(kpi=kpi, by_platform=by_plat, insights=insights)
+    up, down = plan[plan.action == "Tăng"], plan[plan.action == "Giảm"]
+    if len(up) or len(down):
+        insights.append(("info", f"Đề xuất ngân sách: tăng {len(up)} chiến dịch, giảm {len(down)} chiến dịch",
+                         f"Theo quy tắc ROAS gộp (trực tuyến sau đối soát + cửa hàng) so với mức bình quân {kpi['avg_roas']:.1f}. "
+                         + ("Tăng: " + ", ".join(up.campaign_name.head(3)) + ". " if len(up) else "")
+                         + ("Giảm: " + ", ".join(down.campaign_name.head(3)) + "." if len(down) else "")))
+    return dict(kpi=kpi, by_platform=by_plat, insights=insights, budget=plan)
 
 
 def llm_summary(summary: dict, llm: LLMClient | None) -> str | None:
@@ -400,6 +470,10 @@ def llm_summary(summary: dict, llm: LLMClient | None) -> str | None:
                for k, v in summary["kpi"].items()}
     payload["theo_nen_tang"] = summary["by_platform"].round(0).to_dict("records")
     payload["diem_chu_y"] = [f"{t}: {d}" for _, t, d in summary["insights"]]
+    if "budget" in summary:
+        b = summary["budget"]
+        payload["de_xuat_ngan_sach"] = b[b.action.isin(["Tăng", "Giảm"])][
+            ["campaign_name", "platform", "spend", "roas", "cac", "action", "change_pct", "reason"]].round(2).to_dict("records")
     try:
         return llm.chat(SYSTEM_SUM, json.dumps(payload, ensure_ascii=False), temperature=0.3)
     except Exception:  # noqa: BLE001
@@ -429,8 +503,11 @@ def run_all(data: dict, llm: LLMClient | None = None, progress: Callable | None 
     off = step("Đo hiệu quả hoạt động offline", lambda: offline_activity_roi(data))
     summ = step("Supervisor Agent", lambda: summarize(data, recon, attr, off))
     summ["text"] = step("Supervisor Agent (LLM tóm tắt)", lambda: llm_summary(summ, llm))
+    from . import verifier as V   # nhập tại chỗ: verifier dùng hằng số của module này
+    check = step("Bộ kiểm chứng", lambda: V.verify(data, dict(recon=recon, attr=attr, summary=summ)))
     stats = llm.stats if llm else None
     return dict(recon=recon, attr=attr, offline=off, summary=summ, trace=trace, seconds=round(time.time() - t0, 1),
+                verify=check, verified=V.passed(check), review_areas=V.failed_groups(check),
                 llm_calls=stats.calls if stats else 0, llm_failures=stats.failures if stats else 0,
                 llm_retries=stats.retries if stats else 0, llm_model=llm.model if llm else None,
                 llm_rate_limited=bool(llm and getattr(llm, "tripped", False)))

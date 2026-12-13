@@ -66,6 +66,20 @@ def evaluation():
     c[3].metric("Tỷ lệ chuyển người duyệt", f"{(rc.needs_review.sum() + a.needs_review.sum()) / (len(rc) + (a.method != 'unattributed').sum() + a.needs_review.sum()):.1%}",
                 border=True)
     st.dataframe(pd.DataFrame(res["trace"]), hide_index=True, width="stretch")
+    st.subheader("4. Bộ kiểm chứng độc lập")
+    if "verify" in res:
+        v = res["verify"]
+        n_ok = int((v["Trạng thái"] == "Đạt").sum())
+        c = st.columns(2)
+        c[0].metric("Kiểm tra đạt", f"{n_ok}/{len(v)}", border=True)
+        f = res.get("faults")
+        if f is not None and len(f):
+            app = f[f["Phát hiện"] != "Không áp dụng"]
+            c[1].metric("Lỗi cài sẵn bị phát hiện", f"{int((app['Phát hiện'] == 'Có').sum())}/{len(app)}", border=True)
+        st.dataframe(v, hide_index=True, width="stretch")
+        if f is not None:
+            st.markdown("**Thử khả năng phát hiện: cố ý làm sai kết quả theo 10 kiểu, mỗi lần một kiểu**")
+            st.dataframe(f, hide_index=True, width="stretch")
     st.page_link(_PAGES["ui_legacy"], label="Xem thêm: benchmark trên bộ dữ liệu mẫu 12 tháng (đối soát hóa đơn, sao kê) →")
 
 

@@ -45,6 +45,8 @@ def _run(mode_key: str, llm) -> dict:
             bar.progress(min(max(frac, 0.0), 1.0), text=text)
     res = A.run_all(data, llm, progress=cb)
     res["eval"] = A.evaluate(data, res)
+    from core import verifier as V
+    res["faults"] = V.inject_faults(data, res)   # thử 10 kiểu lỗi cài sẵn (trang Đánh giá)
     res["mode"] = "AI (LLM)" if llm else "Luật (không dùng AI)"
     from datetime import datetime, timedelta, timezone
     res["finished_at"] = (datetime.now(timezone.utc) + timedelta(hours=7)).strftime("%H:%M %d/%m")

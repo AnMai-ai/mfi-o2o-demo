@@ -30,6 +30,20 @@ def _get():
     return out
 
 
+def held_banner(res) -> bool:
+    """Bộ kiểm chứng phát hiện lệch → giữ báo cáo, hiện các kiểm tra bị lệch. Trả True nếu đang giữ."""
+    if res.get("verified", True):
+        return False
+    from core.verifier import AREA_LABEL
+    bad = res["verify"][res["verify"]["Trạng thái"] == "Lệch"]
+    areas = ", ".join(AREA_LABEL.get(a, a) for a in res.get("review_areas", []))
+    st.error(f"⛔ **Báo cáo đang bị giữ lại** — bộ kiểm chứng phát hiện {len(bad)} kiểm tra bị lệch. "
+             f"Cần người duyệt xem lại: {areas}.")
+    with st.expander("Các kiểm tra bị lệch"):
+        st.dataframe(bad, hide_index=True, width="stretch")
+    return True
+
+
 def _div(a, b):
     return a / b if b else 0.0
 
@@ -52,6 +66,7 @@ def overview():
     data = res["data"]
     k = res["summary"]["kpi"]
     st.caption(f"Giai đoạn {k['start']:%d/%m/%Y} – {k['end']:%d/%m/%Y}")
+    held_banner(res)
 
     mkt = k["ad_spend"] + k["offline_cost"] + k["affiliate_cost"]
     rev = k["marketplace_gmv"] + k["store_revenue"]
@@ -292,8 +307,9 @@ def recommend():
     if not res:
         return
     summ = res["summary"]
+    held = held_banner(res)
     with st.container(border=True):
-        if summ.get("text"):
+        if summ.get("text") and not held:
             st.markdown(summ["text"])
             st.caption("Do Supervisor Agent (AI) viết dựa trên kết quả của các agent.")
         else:
@@ -302,6 +318,21 @@ def recommend():
             st.caption("Bản tóm tắt AI được viết cho **toàn giai đoạn** — chọn *Toàn giai đoạn* ở thanh bên để xem."
                        if not res["full"] and res.get("summary_full_text") else
                        "Bấm **🧠 Phân tích bằng AI** ở trên để Supervisor Agent viết bản tóm tắt và đề xuất.")
+
+    b = summ.get("budget")
+    if b is not None and len(b):
+        st.subheader("Đề xuất ngân sách theo quy tắc")
+        st.caption(f"ROAS gộp = (doanh thu trực tuyến sau đối soát + doanh thu cửa hàng đã gán) / chi phí. "
+                   f"Bình quân: {summ['kpi'].get('avg_roas', 0):.1f}. Tăng 15% nếu ≥ 1,15 × bình quân; "
+                   "giảm 20% nếu ≤ 0,75 × bình quân; chiến dịch chiếm dưới 1% chi phí thì giữ nguyên.")
+        view = b[["platform", "campaign_name", "spend", "roas_claimed", "roas", "cac", "action", "change_pct", "reason"]].rename(columns={
+            "platform": "Nền tảng", "campaign_name": "Chiến dịch", "spend": "Chi phí", "roas_claimed": "ROAS tự báo",
+            "roas": "ROAS gộp", "cac": "CAC", "action": "Đề xuất", "change_pct": "Mức (%)", "reason": "Lý do"})
+        st.dataframe(view, hide_index=True, width="stretch",
+                     column_config={"Chi phí": st.column_config.NumberColumn(format="%,.0f"),
+                                    "CAC": st.column_config.NumberColumn(format="%,.0f"),
+                                    "ROAS tự báo": st.column_config.NumberColumn(format="%.2f"),
+                                    "ROAS gộp": st.column_config.NumberColumn(format="%.2f")})
 
     st.subheader("💬 Hỏi đáp trên dữ liệu")
     llm = make_llm()
@@ -322,6 +353,8 @@ def recommend():
                                       .sort_values("sum", ascending=False).head(15).reset_index().to_dict("records"),
                "chi_phi_chien_dich": data["ads"].groupby("campaign_name").spend.sum().sort_values(ascending=False).head(20).round(0).to_dict(),
                "doi_soat": res["recon"][["case_id", "label", "entity", "amount", "confidence"]].head(40).to_dict("records"),
+               "de_xuat_ngan_sach": summ["budget"][["campaign_name", "spend", "roas", "cac", "action", "change_pct"]].round(2).to_dict("records")
+                                    if "budget" in summ else [],
                "hoat_dong_offline": res["offline"].drop(columns=["actual", "baseline"]).round(2).to_dict("records")}
         sys_p = (f"Khoảng thời gian đang xem: {P.label()}. "
                  "Bạn là trợ lý phân tích tài chính - marketing cho Bose Việt Nam. Chỉ trả lời dựa trên dữ liệu JSON; "
