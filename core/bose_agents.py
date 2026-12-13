@@ -97,8 +97,8 @@ def _parallel(items, fn, workers: int = 3, progress: Callable | None = None, lab
 
 
 # ====================================================================== Financial Reconciliation Agent
-SYSTEM_RECON = """Bạn là Financial Reconciliation Agent của phòng tài chính - marketing một thương hiệu tai nghe.
-Mỗi ca là một ngày mà tổng doanh thu các nền tảng quảng cáo TỰ NHẬN (Meta CPAS, Google CPAS, TikTok GMV Max)
+SYSTEM_RECON = """Bạn là tác tử đối soát của phòng tài chính – marketing một thương hiệu thiết bị âm thanh.
+Mỗi trường hợp là một ngày mà tổng doanh thu các nền tảng quảng cáo TỰ NHẬN (Meta CPAS, Google CPAS, TikTok GMV Max)
 cho một sàn TMĐT lớn hơn tổng doanh thu thật của shop trên sàn đó.
 Chọn error_type:
 - double_attribution: từ hai nền tảng trở lên cùng nhận doanh thu, mỗi bên ≤ GMV nhưng cộng lại > GMV → cùng một đơn bị tính 2 lần.
@@ -106,8 +106,8 @@ Chọn error_type:
 - view_through_inflation: nền tảng nhận gần hết GMV dù chi tiêu nhỏ → nhiều khả năng tính cả đơn chỉ xem quảng cáo.
 - unexplained: không đủ căn cứ.
 Viết explanation (tiếng Việt, 1-2 câu, có số tiền) và action (việc cụ thể kế toán/marketer cần làm).
-confidence 0-1 phản ánh mức chắc chắn. Đầu vào là danh sách ca. Trả về JSON:
-{"diagnoses": [{"case_id","error_type","explanation","action","confidence"}, ...]} — đủ mọi ca."""
+confidence 0-1 phản ánh mức chắc chắn. Đầu vào là danh sách trường hợp. Trả về JSON:
+{"diagnoses": [{"case_id","error_type","explanation","action","confidence"}, ...]} — đủ mọi trường hợp."""
 
 
 def _rule_recon(c: dict) -> dict:
@@ -213,8 +213,8 @@ def reconcile(data: dict, llm: LLMClient | None = None, progress: Callable | Non
 
 
 # ====================================================================== Marketing ROI / O2O Agent
-SYSTEM_PICK = """Bạn là Marketing ROI Agent. Một đơn hàng tại cửa hàng có mã voucher hoặc số điện thoại bị gõ sai,
-và có nhiều ứng viên chiến dịch khớp gần đúng. Chọn ứng viên hợp lý nhất dựa trên: ngày mua nằm trong thời gian hiệu lực,
+SYSTEM_PICK = """Bạn là tác tử gán nguồn. Một đơn hàng tại cửa hàng có mã voucher hoặc số điện thoại bị gõ sai,
+và khớp gần đúng với nhiều chiến dịch. Chọn chiến dịch hợp lý nhất dựa trên: ngày mua nằm trong thời gian hiệu lực,
 tên cửa hàng/thành phố khớp với tên chiến dịch (vd. 'Crescent Mall' = cửa hàng Quận 7, 'Lotte Hà Nội' = cửa hàng Hà Nội),
 chiến dịch đang chạy gần ngày mua. Nếu không đủ căn cứ, chọn "none".
 Trả JSON: {"txn_id","choice","confidence","reason"} (reason tiếng Việt, 1 câu)."""
@@ -352,7 +352,7 @@ def offline_activity_roi(data: dict) -> pd.DataFrame:
 
 
 # ====================================================================== Supervisor Agent
-SYSTEM_SUM = """Bạn là Supervisor Agent, viết tóm tắt cho giám đốc marketing và kế toán trưởng của thương hiệu Bose tại Việt Nam.
+SYSTEM_SUM = """Bạn là tác tử tổng hợp, viết tóm tắt cho giám đốc marketing và kế toán trưởng của thương hiệu Bose tại Việt Nam.
 Dựa trên số liệu JSON, viết bằng tiếng Việt, ngắn gọn, có số tiền (tỷ/triệu), 3 phần với tiêu đề in đậm:
 **Tình hình**, **Rủi ro tài chính cần xử lý**, **Đề xuất cho tháng tới** (3-4 gạch đầu dòng, hành động cụ thể).
 Phần đề xuất ngân sách phải bám đúng danh sách "de_xuat_ngan_sach" (tăng/giảm, mức %, lý do) — không tự đặt thêm mức khác.
