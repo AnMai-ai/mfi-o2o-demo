@@ -80,7 +80,7 @@ def overview():
                 help="Tổng doanh thu Meta CPAS, Google CPAS và GMV Max tự nhận là do quảng cáo mang lại", border=True)
 
     st.subheader("Điểm cần chú ý")
-    links = {"warning": ("ui_reconcile", "Xem các ca đối soát →"), "success": ("ui_o2o", "Xem cách agent gán nguồn →"),
+    links = {"warning": ("ui_reconcile", "Xem các trường hợp đối soát →"), "success": ("ui_o2o", "Xem cách tác tử gán nguồn →"),
              "error": ("ui_o2o", "Xem hiệu quả hoạt động offline →")}
     cols = st.columns(len(res["summary"]["insights"]))
     for col, (lvl, title, body) in zip(cols, res["summary"]["insights"]):
@@ -130,8 +130,8 @@ def overview():
 # ===================================================================== ĐỐI SOÁT
 def reconcile():
     st.title("Đối soát tài chính")
-    st.caption("Agent đối chiếu doanh thu các nền tảng quảng cáo tự báo với doanh thu thật trên sàn, và kiểm tra dữ liệu "
-               "bán hàng tại cửa hàng. Ca chắc chắn được xử lý tự động; ca độ tin cậy dưới 70% chờ người duyệt.")
+    st.caption("Tác tử đối soát so doanh thu các nền tảng quảng cáo tự báo với doanh thu thật trên sàn, và kiểm tra dữ liệu "
+               "bán hàng tại cửa hàng. Trường hợp chắc chắn được xử lý tự động; trường hợp có độ tin cậy dưới 70% chờ người duyệt.")
     res = _get()
     if not res:
         return
@@ -140,31 +140,31 @@ def reconcile():
     rc["Trạng thái"] = [ss["review"].get(cid, "⏳ Chờ duyệt" if nr else "✅ Tự động xử lý")
                         for cid, nr in zip(rc.case_id, rc.needs_review)]
     c = st.columns(4)
-    c[0].metric("Số ca phát hiện", len(rc), border=True)
+    c[0].metric("Số trường hợp phát hiện", len(rc), border=True)
     c[1].metric("Doanh thu sàn bị nhận dư", fmt(rc.loc[rc.flow == "Doanh thu sàn", "amount"].sum()), border=True)
     c[2].metric("Doanh thu cửa hàng cần điều chỉnh",
                 fmt(rc.loc[rc.flow == "Cửa hàng", "amount"].abs().sum()), help="Dòng xuất trùng + đơn trả hàng", border=True)
-    c[3].metric("Ca chờ người duyệt", int((rc["Trạng thái"] == "⏳ Chờ duyệt").sum()), border=True)
+    c[3].metric("Trường hợp chờ duyệt", int((rc["Trạng thái"] == "⏳ Chờ duyệt").sum()), border=True)
 
     f1, f2 = st.columns([3, 1], vertical_alignment="bottom")
     flow = f1.segmented_control("Luồng", ["Tất cả", "Doanh thu sàn", "Cửa hàng"], default="Tất cả")
-    only = f2.toggle("Chỉ ca chờ duyệt")
+    only = f2.toggle("Chỉ trường hợp chờ duyệt")
     v = rc if flow in (None, "Tất cả") else rc[rc.flow == flow]
     if only:
         v = v[v["Trạng thái"] == "⏳ Chờ duyệt"]
     src = {"llm": "AI", "llm_self_corrected": "AI (tự sửa)", "rule": "Luật", "rule_fallback": "Luật (AI lỗi)"}
-    table = pd.DataFrame({"Mã ca": v.case_id, "Ngày": v.date.dt.strftime("%d/%m/%Y"), "Đối tượng": v.entity,
+    table = pd.DataFrame({"Mã": v.case_id, "Ngày": v.date.dt.strftime("%d/%m/%Y"), "Đối tượng": v.entity,
                           "Nguyên nhân": v.label, "Số tiền (tr)": v.amount / TR, "Tin cậy": v.confidence,
                           "Trạng thái": v["Trạng thái"], "Chẩn đoán bởi": v.source.map(src)})
     st.dataframe(table, hide_index=True, width="stretch", height=320,
                  column_config={"Số tiền (tr)": st.column_config.NumberColumn(format="%,.1f", width="small"),
-                                "Mã ca": st.column_config.TextColumn(width="small"),
+                                "Mã": st.column_config.TextColumn(width="small"),
                                 "Nguyên nhân": st.column_config.TextColumn(width="large"),
                                 "Tin cậy": st.column_config.ProgressColumn(min_value=0, max_value=1, format="percent")})
 
-    st.subheader("Chi tiết ca")
+    st.subheader("Chi tiết trường hợp")
     if len(v):
-        cid = st.selectbox("Chọn ca", v.case_id, format_func=lambda x: f"{x} · {rc.set_index('case_id').loc[x, 'label']}")
+        cid = st.selectbox("Chọn trường hợp", v.case_id, format_func=lambda x: f"{x} · {rc.set_index('case_id').loc[x, 'label']}")
         r = rc.set_index("case_id").loc[cid]
         with st.container(border=True):
             st.markdown(f"**{r.label}** · {r.entity} · {r.date:%d/%m/%Y} · {r.detail}")
@@ -218,7 +218,7 @@ def reconcile():
 def o2o():
     st.title("Hiệu quả Online → Offline (O2O)")
     st.caption("Đơn tại cửa hàng được gán về chiến dịch quảng cáo theo thứ tự: mã voucher → số điện thoại đã để lại khi nhắn tin. "
-               "Agent xử lý thêm các trường hợp nhập sai mà cách khớp chính xác bỏ sót.")
+               "Tác tử gán nguồn xử lý thêm các trường hợp nhập sai mà cách khớp chính xác bỏ sót.")
     res = _get()
     if not res:
         return
@@ -227,15 +227,15 @@ def o2o():
     c = st.columns(4)
     c[0].metric("Doanh thu cửa hàng", fmt(k["store_revenue"]), border=True)
     c[1].metric("Có nguồn từ quảng cáo", fmt(k["store_attributed"]),
-                f"+{fmt(k['recovered_by_agent'])} nhờ agent", border=True)
+                f"+{fmt(k['recovered_by_agent'])} nhờ tác tử", border=True)
     c[2].metric("Tỷ lệ xác định được nguồn", f"{_div(k['store_attributed'], k['store_revenue']):.1%}", border=True)
     c[3].metric("Đơn chờ người duyệt", int(a.needs_review.sum()), border=True)
 
     c1, c2 = st.columns([2, 3])
     mth = a[a.method != "unattributed"].groupby(["method_label", "is_baseline"]).amount_vnd.sum().reset_index()
-    mth["Cách"] = mth.is_baseline.map({True: "Khớp chính xác (cách cũ)", False: "Agent tìm thêm"})
+    mth["Cách"] = mth.is_baseline.map({True: "Khớp chính xác (cách cũ)", False: "Tác tử tìm thêm"})
     fig = px.bar(mth.sort_values("amount_vnd"), x=mth.sort_values("amount_vnd").amount_vnd / TR, y="method_label", color="Cách",
-                 orientation="h", color_discrete_map={"Khớp chính xác (cách cũ)": "#94A3B8", "Agent tìm thêm": "#16A34A"},
+                 orientation="h", color_discrete_map={"Khớp chính xác (cách cũ)": "#94A3B8", "Tác tử tìm thêm": "#16A34A"},
                  title="Doanh thu cửa hàng có nguồn, theo cách xác định (tr)", labels={"x": "", "method_label": ""})
     fig.update_traces(hovertemplate="%{x:,.1f} tr")
     c1.plotly_chart(chart_layout(fig, 340), width="stretch")
@@ -283,7 +283,7 @@ def o2o():
                                 "Kết luận": st.column_config.TextColumn(width="large")})
     st.caption("Doanh thu tăng thêm = doanh thu cửa hàng trong thời gian chạy − mức nền (trung bình 28 ngày trước đó, cùng cửa hàng).")
 
-    with st.expander(f"🔍 {int((~a.is_baseline & a.method.ne('unattributed')).sum())} đơn agent tìm thêm — xem agent đã khớp thế nào"):
+    with st.expander(f"🔍 {int((~a.is_baseline & a.method.ne('unattributed')).sum())} đơn tác tử tìm thêm — xem tác tử đã khớp thế nào"):
         ext = a[~a.is_baseline & a.method.ne("unattributed")]
         st.dataframe(pd.DataFrame({"Mã đơn": ext.txn_id, "Ngày": ext.date.dt.strftime("%d/%m"), "Cửa hàng": ext.store_name,
                                    "Khách nhập": ext.voucher_code_raw.fillna(ext.phone_raw), "Cách khớp": ext.method_label,
@@ -311,13 +311,13 @@ def recommend():
     with st.container(border=True):
         if summ.get("text") and not held:
             st.markdown(summ["text"])
-            st.caption("Do Supervisor Agent (AI) viết dựa trên kết quả của các agent.")
+            st.caption("Do tác tử tổng hợp (AI) viết dựa trên kết quả của các tác tử.")
         else:
             for lvl, t, d in summ["insights"]:
                 insight(lvl, t, d)
             st.caption("Bản tóm tắt AI được viết cho **toàn giai đoạn** — chọn *Toàn giai đoạn* ở thanh bên để xem."
                        if not res["full"] and res.get("summary_full_text") else
-                       "Bấm **🧠 Phân tích bằng AI** ở trên để Supervisor Agent viết bản tóm tắt và đề xuất.")
+                       "Bấm **🧠 Phân tích bằng AI** ở trên để tác tử tổng hợp viết bản tóm tắt và đề xuất.")
 
     b = summ.get("budget")
     if b is not None and len(b):

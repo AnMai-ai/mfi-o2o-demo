@@ -38,7 +38,7 @@ def get_data() -> dict:
 
 def _run(mode_key: str, llm) -> dict:
     data = get_data()
-    bar = st.progress(0.0, text="Đang khởi động các agent…") if llm else None
+    bar = st.progress(0.0, text="Đang khởi động các tác tử…") if llm else None
 
     def cb(frac, text):
         if bar:
@@ -64,14 +64,14 @@ def result(force_ai: bool = False) -> dict | None:
     cfg = llm_config()
     ai_key = f"llm:{cfg['model']}"
     if force_ai and cfg["on"]:
-        with st.status("Các agent đang phân tích bằng AI…", expanded=True) as s:
+        with st.status("Các tác tử đang phân tích bằng AI…", expanded=True) as s:
             res = _run(ai_key, make_llm())
             s.update(label=f"Xong trong {res['seconds']} giây · {res['llm_calls']} lượt gọi AI", state="complete")
         return res
     if ai_key in _RESULTS and cfg["on"]:
         return _RESULTS[ai_key]
     if "rule" not in _RESULTS:
-        with st.spinner("Các agent đang xử lý dữ liệu…"):
+        with st.spinner("Các tác tử đang xử lý dữ liệu…"):
             _run("rule", None)
     return _RESULTS["rule"]
 
@@ -90,11 +90,11 @@ def mode_banner(res: dict):
         c1.caption(f"🧠 Phân tích bằng AI ({res['llm_model']}) lúc {res['finished_at']} · "
                    f"{res['llm_calls']} lượt gọi · {res['seconds']} giây")
         if res.get("llm_rate_limited"):
-            c1.caption("⚠️ Dịch vụ AI đang giới hạn số lượt gọi nên một phần ca dùng luật dự phòng. Thử **Chạy lại** sau ít phút.")
-        return c2.button("🔄 Chạy lại", width="stretch", help="Cho các agent phân tích lại từ đầu")
+            c1.caption("⚠️ Dịch vụ AI đang giới hạn số lượt gọi nên một phần trường hợp dùng quy tắc dự phòng. Thử **Chạy lại** sau ít phút.")
+        return c2.button("🔄 Chạy lại", width="stretch", help="Cho các tác tử phân tích lại từ đầu")
     if cfg["on"]:
-        c1.caption("⚙️ Đang hiển thị kết quả chẩn đoán bằng luật. Bấm để các agent dùng AI giải thích từng ca "
-                   "và xử lý ca mơ hồ (khoảng 20–40 giây).")
+        c1.caption("⚙️ Đang hiển thị kết quả chẩn đoán bằng quy tắc. Bấm để các tác tử dùng AI giải thích từng trường hợp "
+                   "và xử lý trường hợp mơ hồ (khoảng 20–40 giây).")
         return c2.button("🧠 Phân tích bằng AI", type="primary", width="stretch")
     c1.caption("⚙️ Chế độ luật (chưa bật AI — xem trang Cài đặt AI).")
     return False

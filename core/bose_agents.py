@@ -178,7 +178,7 @@ def reconcile(data: dict, llm: LLMClient | None = None, progress: Callable | Non
                           tiktok=float(r.tiktok), claimed=float(r.claimed), orders=float(r.orders)))
     if llm and llm.enabled and cases:
         if progress:
-            progress(0.3, f"Agent đối soát nhờ AI chẩn đoán {len(cases)} ca…")
+            progress(0.3, f"Tác tử đối soát nhờ AI chẩn đoán {len(cases)} trường hợp…")
         dm = _llm_recon_batch(cases, llm)
         diags = [dm[c["case_id"]] for c in cases]
     else:
@@ -305,7 +305,7 @@ def attribute(data: dict, llm: LLMClient | None = None, progress: Callable | Non
                 pass
         return ("unattributed", "", "", 0.5, f"{len(cands)} ứng viên — chờ người duyệt")
     if ambiguous:
-        for (kind, r, _), out in zip(ambiguous, _parallel(ambiguous, decide, progress=progress, label="Agent O2O xử lý ca mơ hồ")):
+        for (kind, r, _), out in zip(ambiguous, _parallel(ambiguous, decide, progress=progress, label="Tác tử gán nguồn xử lý trường hợp mơ hồ")):
             res[r.txn_id] = out
     rows = []
     for r in pos.itertuples():
@@ -446,8 +446,8 @@ def summarize(data: dict, recon: pd.DataFrame, attr: pd.DataFrame, off: pd.DataF
         insights.append(("warning", f"{len(sh)} ngày các nền tảng nhận vượt doanh thu thật của sàn",
                          f"Phần nhận dư {sh.amount.sum()/1e6:,.0f} tr — chủ yếu Meta và Google CPAS cùng nhận một đơn Shopee. "
                          "ROAS tự báo của các tài khoản CPAS đang bị thổi phồng."))
-    insights.append(("success", f"Agent tìm thêm {fmt(kpi['recovered_by_agent'])} doanh thu cửa hàng có nguồn quảng cáo",
-                     f"Phương pháp khớp chính xác chỉ gán được {fmt(kpi['store_attributed_baseline'])}; agent khớp mờ mã voucher gõ sai, "
+    insights.append(("success", f"Tác tử tìm thêm {fmt(kpi['recovered_by_agent'])} doanh thu cửa hàng có nguồn quảng cáo",
+                     f"Phương pháp khớp chính xác chỉ gán được {fmt(kpi['store_attributed_baseline'])}; tác tử khớp gần đúng mã voucher gõ sai, "
                      f"voucher quá hạn và SĐT gõ sai để nâng lên {fmt(kpi['store_attributed'])}."))
     loss = off[off.verdict.str.contains("Lỗ")]
     if len(loss):
@@ -496,13 +496,13 @@ def run_all(data: dict, llm: LLMClient | None = None, progress: Callable | None 
         if progress:
             progress(0.0, name)
         r = fn()
-        trace.append({"Agent": name, "Thời gian (giây)": round(time.time() - t, 2)})
+        trace.append({"Bước": name, "Thời gian (giây)": round(time.time() - t, 2)})
         return r
-    recon = step("Financial Reconciliation Agent", lambda: reconcile(data, llm, progress))
-    attr = step("Marketing ROI / O2O Agent", lambda: attribute(data, llm, progress))
-    off = step("Đo hiệu quả hoạt động offline", lambda: offline_activity_roi(data))
-    summ = step("Supervisor Agent", lambda: summarize(data, recon, attr, off))
-    summ["text"] = step("Supervisor Agent (LLM tóm tắt)", lambda: llm_summary(summ, llm))
+    recon = step("Tác tử đối soát", lambda: reconcile(data, llm, progress))
+    attr = step("Tác tử gán nguồn", lambda: attribute(data, llm, progress))
+    off = step("Tác tử tổng hợp — đo hiệu quả ngoại tuyến", lambda: offline_activity_roi(data))
+    summ = step("Tác tử tổng hợp — chỉ số và đề xuất ngân sách", lambda: summarize(data, recon, attr, off))
+    summ["text"] = step("Tác tử tổng hợp — LLM viết tóm tắt", lambda: llm_summary(summ, llm))
     from . import verifier as V   # nhập tại chỗ: verifier dùng hằng số của module này
     check = step("Bộ kiểm chứng", lambda: V.verify(data, dict(recon=recon, attr=attr, summary=summ)))
     stats = llm.stats if llm else None
@@ -526,7 +526,7 @@ def evaluate(data: dict, result: dict) -> dict:
     traceable = a.true_source.isin(["voucher", "voucher_expired", "lead"])
     rows, detail = [], {}
     for name, mask in [("Phương pháp cũ (khớp chính xác)", a.is_baseline),
-                       ("Multi-Agent", a.method.ne("unattributed"))]:
+                       ("Đa tác tử", a.method.ne("unattributed"))]:
         correct = mask & (a.campaign_name == a.true_campaign)
         tp, fp, fn = int(correct.sum()), int((mask & ~correct).sum()), int((traceable & ~correct).sum())
         p, r, f = _prf(tp, fp, fn)
@@ -546,9 +546,9 @@ def evaluate(data: dict, result: dict) -> dict:
     t = a[traceable].copy()
     t["Loại"] = t.apply(kind, axis=1)
     t["base_ok"] = detail["Phương pháp cũ (khớp chính xác)"][traceable]
-    t["agent_ok"] = detail["Multi-Agent"][traceable]
+    t["agent_ok"] = detail["Đa tác tử"][traceable]
     by_kind = t.groupby("Loại").agg(**{"Số đơn": ("txn_id", "size"), "Phương pháp cũ": ("base_ok", "sum"),
-                                       "Multi-Agent": ("agent_ok", "sum")}).reset_index()
+                                       "Đa tác tử": ("agent_ok", "sum")}).reset_index()
     # đối soát: phát hiện so với đáp án
     rc = result["recon"]
     truth_dup = int(data["pos_gt"].is_duplicate.sum())
@@ -563,9 +563,9 @@ def evaluate(data: dict, result: dict) -> dict:
     single = e.groupby(["date", "marketplace", "platform"]).revenue.sum().reset_index().merge(mk, on=["date", "marketplace"])
     base_over = int(single[single.revenue > single.gross_gmv][["date", "marketplace"]].drop_duplicates().shape[0])
     recon_eval = pd.DataFrame([
-        {"Loại chênh lệch": "Nền tảng nhận vượt doanh thu sàn", "Đáp án": truth_over, "Phương pháp cũ": base_over, "Multi-Agent": found_over},
-        {"Loại chênh lệch": "Giao dịch POS xuất trùng", "Đáp án": truth_dup, "Phương pháp cũ": truth_dup, "Multi-Agent": found("duplicate_export")},
-        {"Loại chênh lệch": "Đơn trả hàng", "Đáp án": truth_ret, "Phương pháp cũ": truth_ret, "Multi-Agent": found("return")},
+        {"Loại chênh lệch": "Nền tảng nhận vượt doanh thu sàn", "Đáp án": truth_over, "Phương pháp cũ": base_over, "Đa tác tử": found_over},
+        {"Loại chênh lệch": "Giao dịch POS xuất trùng", "Đáp án": truth_dup, "Phương pháp cũ": truth_dup, "Đa tác tử": found("duplicate_export")},
+        {"Loại chênh lệch": "Đơn trả hàng", "Đáp án": truth_ret, "Phương pháp cũ": truth_ret, "Đa tác tử": found("return")},
     ])
     untracked = a[a.true_source.isin(["ad_untracked", "offline_event"])].amount_vnd.sum()
     return dict(o2o=o2o, by_kind=by_kind, recon=recon_eval, untracked=untracked, traceable=int(traceable.sum()))

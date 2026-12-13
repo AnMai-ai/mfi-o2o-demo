@@ -41,6 +41,6 @@ with st.sidebar:
     P.picker()
     st.divider()
     st.markdown("### 📊 MFI-O2O")
-    st.caption("Multi-Agent đối soát & đo hiệu quả marketing Online–Offline · Luận văn MIS, ĐH Bách Khoa TP.HCM")
-    st.caption("AI: " + ("🧠 đang bật" if llm_config()["on"] else "⚙️ chế độ luật"))
+    st.caption("Hệ thống đa tác tử đối soát & đo hiệu quả marketing Online–Offline · Luận văn MIS, ĐH Bách Khoa TP.HCM")
+    st.caption("AI: " + ("🧠 đang bật" if llm_config()["on"] else "⚙️ chế độ quy tắc"))
 nav.run()

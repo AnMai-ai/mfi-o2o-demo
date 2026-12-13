@@ -13,7 +13,7 @@ from .common import chart_layout, fmt, llm_config, secret, ss
 
 
 def evaluation():
-    st.title("Đánh giá: Multi-Agent so với phương pháp cũ")
+    st.title("Đánh giá: hệ thống đa tác tử so với phương pháp cũ")
     st.caption("Dữ liệu cửa hàng và sàn là mô phỏng có **bảng đáp án** (biết trước nguồn thật của từng đơn), "
                "nên đo được chính xác mỗi phương pháp đúng bao nhiêu. Phương pháp cũ = khớp chính xác mã voucher / số điện thoại.")
     if not S.data_available():
@@ -28,7 +28,7 @@ def evaluation():
     base, agent = o.iloc[0], o.iloc[1]
     st.subheader("1. Gán nguồn đơn cửa hàng về chiến dịch quảng cáo")
     c = st.columns(4)
-    c[0].metric("F1 — Multi-Agent", f"{agent.F1:.1%}", f"{(agent.F1-base.F1)*100:+.1f} điểm so với cách cũ", border=True)
+    c[0].metric("F1 — đa tác tử", f"{agent.F1:.1%}", f"{(agent.F1-base.F1)*100:+.1f} điểm so với cách cũ", border=True)
     c[1].metric(f"Recall — cách cũ {base.Recall:.1%}", f"{agent.Recall:.1%}",
                 help="Trong các đơn thật sự đến từ quảng cáo (có dấu vết), bắt được bao nhiêu phần trăm", border=True)
     c[2].metric(f"Precision — cách cũ {base.Precision:.1%}", f"{agent.Precision:.1%}",
@@ -55,7 +55,7 @@ def evaluation():
     st.subheader("2. Phát hiện chênh lệch đối soát")
     st.dataframe(ev["recon"], hide_index=True, width="stretch")
     st.caption("Phương pháp cũ kiểm tra từng nền tảng riêng lẻ (doanh thu Meta ≤ GMV? Google ≤ GMV?) nên không thấy ngày "
-               "hai nền tảng cùng nhận một đơn; agent cộng chéo các nguồn nên phát hiện được.")
+               "hai nền tảng cùng nhận một đơn; tác tử đối soát cộng chéo các nguồn nên phát hiện được.")
 
     st.subheader("3. Vận hành")
     c = st.columns(4)
@@ -84,19 +84,23 @@ def evaluation():
 
 
 ARCH = """
-digraph G { rankdir=TB; bgcolor="transparent"; nodesep=0.6; ranksep=0.35;
- node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=16, fillcolor="#EEF2FF", color="#6366F1", margin="0.25,0.12"];
+digraph G { rankdir=TB; bgcolor="transparent"; nodesep=0.5; ranksep=0.32;
+ node [shape=box, style="rounded,filled", fontname="Helvetica", fontsize=15, fillcolor="#EEF2FF", color="#6366F1", margin="0.25,0.12"];
  edge [fontname="Helvetica", fontsize=11, color="#64748B"];
- SRC [label="Nguồn dữ liệu\\nMeta · Google · TikTok (thật)\\nSàn · POS · voucher · lead", fillcolor="#F1F5F9", color="#94A3B8"];
- BQ  [label="BigQuery\\nraw → staging → mart", fillcolor="#F1F5F9", color="#94A3B8"];
- I [label="Data Ingestion Agent\\nđọc, chuẩn hóa, kiểm tra"];
- R [label="Financial Reconciliation Agent\\nphát hiện → AI chẩn đoán\\n→ kiểm tra schema → tự sửa"];
- A [label="Marketing ROI / O2O Agent\\nkhớp chính xác → khớp mờ\\n→ AI chọn ca mơ hồ"];
- P [label="Supervisor Agent\\nđiều phối, tổng hợp, khuyến nghị"];
- H [label="Người duyệt\\n(độ tin cậy < 70%)", fillcolor="#FEF3C7", color="#F59E0B"];
- D [label="Dashboard\\nlãnh đạo · kế toán · marketer", fillcolor="#DCFCE7", color="#16A34A"];
- {rank=same; R; H;}
- SRC -> BQ -> I -> R -> A -> P -> D; R -> H [style=dashed, label=" tin cậy < 70%"]; A -> H [style=dashed]; H -> P [style=dashed];
+ SRC [label="Nguồn dữ liệu\\nQuảng cáo Meta · Google · TikTok (thật)\\nSàn · cửa hàng · voucher · khách tiềm năng", fillcolor="#F1F5F9", color="#94A3B8"];
+ BQ  [label="Kho dữ liệu BigQuery\\nraw → staging → mart", fillcolor="#F1F5F9", color="#94A3B8"];
+ R [label="Tác tử đối soát\\nphát hiện chênh lệch → LLM phân loại nguyên nhân"];
+ A [label="Tác tử gán nguồn\\nkhớp chính xác → khớp gần đúng → LLM chọn khi mơ hồ"];
+ S [label="Tác tử tổng hợp\\nchỉ số · đề xuất ngân sách · LLM viết tóm tắt"];
+ V [label="Bộ kiểm chứng độc lập\\nSQL trên DuckDB, không dùng LLM", fillcolor="#FCE7F3", color="#DB2777"];
+ H [label="Người duyệt\\n(độ tin cậy < 0,7 hoặc kiểm tra lệch)", fillcolor="#FEF3C7", color="#F59E0B"];
+ D [label="Giao diện\\nlãnh đạo · kế toán · marketing", fillcolor="#DCFCE7", color="#16A34A"];
+ {rank=same; A; H;}
+ SRC -> BQ -> R -> A -> S -> V;
+ V -> D [label=" tất cả đạt"];
+ V -> H [style=dashed, label=" có lệch → giữ báo cáo"];
+ R -> H [style=dashed, label=" tin cậy < 0,7"]; A -> H [style=dashed];
+ H -> D [style=dashed];
 }"""
 
 
@@ -106,42 +110,47 @@ def architecture():
     with c1:
         st.graphviz_chart(ARCH, width="stretch")
     with c2:
-        st.subheader("Vai trò từng agent")
+        st.subheader("Vai trò từng tác tử")
         for name, what, ai in [
-            ("📥 Data Ingestion", "Đọc file xuất từ nền tảng, hóa đơn PDF và bảng BigQuery; nhận diện nền tảng, ánh xạ cột Anh/Việt, "
-             "chuẩn hóa số và ngày, ghi lại dòng lỗi.", "Hóa đơn PDF không đọc được bằng mẫu cố định."),
-            ("🧾 Financial Reconciliation", "So doanh thu các nền tảng quảng cáo tự báo với doanh thu thật trên sàn; phát hiện "
-             "đếm trùng, dòng POS xuất trùng, đơn trả hàng; đề xuất cách xử lý.",
-             "Giải thích nguyên nhân từng ca. Kết quả được kiểm tra bằng Pydantic, sai thì AI tự sửa, lỗi mạng thì dùng luật."),
-            ("🏬 Marketing ROI / O2O", "Gán đơn cửa hàng về chiến dịch: khớp chính xác → khớp mờ voucher và số điện thoại gõ sai; "
-             "đo hiệu quả roadshow, màn hình LCD.", "Một đơn khớp nhiều chiến dịch → chọn theo ngày, cửa hàng, tên chiến dịch."),
-            ("🧭 Supervisor", "Điều phối thứ tự chạy, gom các ca cần người duyệt, rút ra điểm cần chú ý.",
-             "Viết tóm tắt cho lãnh đạo và trả lời hỏi đáp trên dữ liệu."),
+            ("🧾 Tác tử đối soát", "So doanh thu các nền tảng quảng cáo tự báo với doanh thu thật trên sàn; phát hiện "
+             "đếm trùng, giao dịch cửa hàng xuất trùng, đơn trả hàng; đề xuất việc cần làm.",
+             "Phân loại nguyên nhân và viết lời giải thích cho từng trường hợp. Kết quả được kiểm tra bằng Pydantic, "
+             "sai thì LLM tự sửa một lần, lỗi kết nối thì dùng quy tắc."),
+            ("🏬 Tác tử gán nguồn", "Gán đơn cửa hàng về chiến dịch: khớp chính xác mã voucher và số điện thoại → khớp gần đúng "
+             "khi khách gõ sai một ký tự hoặc dùng voucher quá hạn tối đa 7 ngày.",
+             "Một đơn khớp với nhiều chiến dịch → LLM chọn một chiến dịch kèm độ tin cậy và lý do."),
+            ("📊 Tác tử tổng hợp", "Đo hiệu quả hoạt động ngoại tuyến so với mức nền 28 ngày; tính ROAS gộp, CAC; "
+             "đề xuất tăng / giữ / giảm ngân sách theo ngưỡng cố định; rút điểm cần chú ý.",
+             "Viết bản tóm tắt ba phần cho lãnh đạo từ các con số đã tính; trả lời hỏi đáp trên dữ liệu."),
+            ("🛡️ Bộ kiểm chứng độc lập", "Tự tính lại từ dữ liệu gốc bằng SQL, kiểm tra các ràng buộc luôn phải đúng và đối chiếu "
+             "số kiểm soát của tệp gốc. Có kiểm tra lệch thì báo cáo bị giữ lại và chuyển người duyệt.",
+             "Không dùng — phép kiểm tra phải chắc chắn và lặp lại được."),
         ]:
             with st.container(border=True):
                 st.markdown(f"**{name}**  \n{what}")
-                st.caption("Dùng AI khi: " + ai)
+                st.caption("Vai trò của LLM: " + ai)
     st.subheader("Nguồn dữ liệu")
     st.dataframe(pd.DataFrame([
         {"Bảng": "Quảng cáo Meta (3 tài khoản), Google (2), TikTok (2) + GMV Max", "Nguồn": "Thật — xuất từ nền tảng",
-         "Giai đoạn": "06–12/2026"},
+         "Giai đoạn": "06–11/2026"},
         {"Bảng": "Doanh thu theo ngày Shopee, Lazada, TikTok Shop", "Nguồn": "Mô phỏng bám theo doanh thu quảng cáo thật",
-         "Giai đoạn": "06–12/2026"},
-        {"Bảng": "Giao dịch POS 3 cửa hàng, voucher, lead nhắn tin", "Nguồn": "Mô phỏng, cài sẵn lỗi nhập liệu thực tế",
-         "Giai đoạn": "06–12/2026"},
-        {"Bảng": "Chi phí POSM, LCD, roadshow", "Nguồn": "Mô phỏng", "Giai đoạn": "06–11/2026"},
-        {"Bảng": "Bảng đáp án (nguồn thật của từng đơn, phần doanh thu do quảng cáo)", "Nguồn": "Sinh cùng dữ liệu mô phỏng",
+         "Giai đoạn": "06–11/2026"},
+        {"Bảng": "Giao dịch 3 cửa hàng, voucher, khách tiềm năng nhắn tin", "Nguồn": "Mô phỏng, cài sẵn lỗi nhập liệu thực tế",
+         "Giai đoạn": "06–11/2026"},
+        {"Bảng": "Chi phí POSM, màn hình LCD, roadshow", "Nguồn": "Mô phỏng", "Giai đoạn": "06–11/2026"},
+        {"Bảng": "Bảng đáp án (nguồn thật của từng đơn)", "Nguồn": "Sinh cùng dữ liệu mô phỏng",
          "Giai đoạn": "Chỉ dùng để chấm điểm"},
-    ]), hide_index=True, width="stretch")
-    st.caption("Công nghệ: Python · LangGraph · Pydantic · OpenRouter (DeepSeek V4.1 Flash) · Google BigQuery · Streamlit Community Cloud.")
+    ]), hide_index=True, width="stretch",
+        column_config={"Bảng": st.column_config.TextColumn(width="large"), "Giai đoạn": st.column_config.TextColumn(width="small")})
+    st.caption("Công nghệ: Python · pandas · DuckDB · Pydantic · OpenRouter (DeepSeek) · Google BigQuery · Streamlit Community Cloud.")
 
 
 def settings():
     st.title("Cài đặt AI")
     cfg = llm_config()
     has_secret = bool(secret("OPENROUTER_API_KEY"))
-    ss["cfg_llm_on"] = st.toggle("Cho các agent dùng AI (LLM)", value=ss.get("cfg_llm_on", True),
-                                 help="Tắt: agent dùng bộ luật dự phòng, chạy offline, không tốn phí.")
+    ss["cfg_llm_on"] = st.toggle("Cho các tác tử dùng AI (LLM)", value=ss.get("cfg_llm_on", True),
+                                 help="Tắt: tác tử dùng bộ quy tắc dự phòng, chạy offline, không tốn phí.")
     if has_secret:
         st.caption("🔐 Đã có khóa OpenRouter trong Secrets của app (không hiển thị).")
     ss["cfg_llm_key"] = st.text_input("Dùng khóa OpenRouter khác (tùy chọn)", type="password", value=ss.get("cfg_llm_key", ""))
